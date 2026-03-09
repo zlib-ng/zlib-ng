@@ -49,8 +49,15 @@ typedef struct {
    distbits assignment in inflate.c and infback.c.  If the root table size is
    changed, then these maximum sizes would be need to be recalculated and
    updated. */
-#define ENOUGH_LENS 2340
-#define ENOUGH_DISTS 592
+#ifndef PKZIP_BUG_WORKAROUND
+#  define ENOUGH_LENS 2340
+#  define ENOUGH_DISTS 592
+#else
+/* That workaround permits 288 literal/length codes and 32 distance codes.
+   "enough 288 11 15" returns 2342, and "enough 32 9 15" returns 594. */
+#  define ENOUGH_LENS 2342
+#  define ENOUGH_DISTS 594
+#endif
 #define ENOUGH (ENOUGH_LENS+ENOUGH_DISTS)
 
 /* Type of code to build for inflate_table() */
