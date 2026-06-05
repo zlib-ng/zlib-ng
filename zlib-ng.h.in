@@ -1904,7 +1904,7 @@ int32_t zng_deflateGetParams(zng_stream *strm, zng_deflate_param_value *params, 
    entire value of the corresponding parameter.
 */
 
-/* undocumented functions */
+/* undocumented functions (not part of the zlib API) */
 Z_EXTERN Z_EXPORT const char *     zng_zError           (int32_t);
 Z_EXTERN Z_EXPORT int32_t          zng_inflateSyncPoint (zng_stream *);
 Z_EXTERN Z_EXPORT const uint32_t * zng_get_crc_table    (void);
