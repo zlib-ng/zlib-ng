@@ -1886,7 +1886,7 @@ Z_EXTERN int Z_EXPORT gzgetc_(gzFile file);  /* backward compatibility */
    Z_EXTERN unsigned long Z_EXPORT @ZLIB_SYMBOL_PREFIX@crc32_combine_gen(z_off_t);
 #endif
 
-/* undocumented functions */
+/* undocumented functions (not part of the zlib API) */
 Z_EXTERN const char     * Z_EXPORT zError           (int);
 Z_EXTERN int              Z_EXPORT inflateSyncPoint (z_stream *);
 Z_EXTERN const uint32_t * Z_EXPORT get_crc_table    (void);
