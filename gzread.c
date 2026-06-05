@@ -314,6 +314,8 @@ static int gz_skip(gz_state *state) {
             /* output buffer empty -- return if we're at the end of the input */
             if (state->how == GZIP && state->err == Z_OK)
                 PREFIX(gz_error)(state, Z_BUF_ERROR, "unexpected end of file");
+            state->skip = 0;
+            state->past = 1;
             break;
         } else {
             /* need more data to skip -- load up output buffer */
