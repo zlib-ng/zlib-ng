@@ -308,7 +308,7 @@ gzFile Z_EXPORT PREFIX(gzdopen)(int fd, const char *mode) {
     gzFile gz;
     char path[32];         /* identifier for error messages */
 
-    if (fd == -1)
+    if (fd < 0)
         return NULL;
     (void)snprintf(path, 32, "<fd:%d>", fd); /* for debugging */
     gz = gz_open(path, fd, mode);
