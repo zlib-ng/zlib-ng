@@ -73,7 +73,7 @@ static int gz_comp(gz_state *state, int flush) {
             state->again = 0;
             got = write(state->fd, strm->next_in, strm->avail_in);
             if (got < 0) {
-                if (errno == EAGAIN || errno == EWOULDBLOCK)
+                if (BLOCKED(errno))
                     state->again = 1;
                 PREFIX(gz_error)(state, Z_ERRNO, zstrerror());
                 return -1;
@@ -105,7 +105,7 @@ static int gz_comp(gz_state *state, int flush) {
                 state->again = 0;
                 got = write(state->fd, state->x.next, (unsigned)(strm->next_out - state->x.next));
                 if (got < 0) {
-                    if (errno == EAGAIN || errno == EWOULDBLOCK)
+                    if (BLOCKED(errno))
                         state->again = 1;
                     PREFIX(gz_error)(state, Z_ERRNO, zstrerror());
                     return -1;
