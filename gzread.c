@@ -307,6 +307,8 @@ static int gz_skip(gz_state *state) {
             state->skip -= n;
         } else if (state->eof && state->strm.avail_in == 0) {
             /* output buffer empty -- return if we're at the end of the input */
+            if (state->how == GZIP && state->err == Z_OK)
+                PREFIX(gz_error)(state, Z_BUF_ERROR, "unexpected end of file");
             break;
         } else {
             /* need more data to skip -- load up output buffer */
@@ -359,8 +361,11 @@ static size_t gz_read(gz_state *state, void *buf, size_t len) {
         }
 
         /* output buffer empty -- return if we're at the end of the input */
-        else if (state->eof && state->strm.avail_in == 0)
+        else if (state->eof && state->strm.avail_in == 0) {
+            if (state->how == GZIP && state->err == Z_OK)
+                PREFIX(gz_error)(state, Z_BUF_ERROR, "unexpected end of file");
             break;
+        }
 
         /* need output data -- for small len or new stream load up our output
            buffer, so that gzgetc() can be fast */
