@@ -419,7 +419,8 @@ z_int32_t Z_EXPORT PREFIX(gzread)(gzFile file, void *buf, z_uint32_t len) {
     /* check that there was no (serious) error */
     if (state->err != Z_OK && state->err != Z_BUF_ERROR && !state->again)
         return -1;
-    PREFIX(gz_error)(state, Z_OK, NULL);
+    if (state->again)
+        PREFIX(gz_error)(state, Z_OK, NULL);
 
     /* since an int is returned, make sure len fits in one, otherwise return
        with an error (this avoids a flaw in the interface) */
@@ -467,7 +468,8 @@ size_t Z_EXPORT PREFIX(gzfread)(void *buf, size_t size, size_t nitems, gzFile fi
     /* check that there was no (serious) error */
     if (state->err != Z_OK && state->err != Z_BUF_ERROR && !state->again)
         return 0;
-    PREFIX(gz_error)(state, Z_OK, NULL);
+    if (state->again)
+        PREFIX(gz_error)(state, Z_OK, NULL);
 
     /* compute bytes to read -- error on overflow */
     if (size && SIZE_MAX / size < nitems) {
@@ -495,7 +497,8 @@ z_int32_t Z_EXPORT PREFIX(gzgetc)(gzFile file) {
     /* check that there was no (serious) error */
     if (state->err != Z_OK && state->err != Z_BUF_ERROR && !state->again)
         return -1;
-    PREFIX(gz_error)(state, Z_OK, NULL);
+    if (state->again)
+        PREFIX(gz_error)(state, Z_OK, NULL);
 
     /* try output buffer (no need to check for skip request) */
     if (state->x.have) {
@@ -532,7 +535,8 @@ z_int32_t Z_EXPORT PREFIX(gzungetc)(z_int32_t c, gzFile file) {
     /* check that there was no (serious) error */
     if (state->err != Z_OK && state->err != Z_BUF_ERROR && !state->again)
         return -1;
-    PREFIX(gz_error)(state, Z_OK, NULL);
+    if (state->again)
+        PREFIX(gz_error)(state, Z_OK, NULL);
 
     /* process a skip request */
     if (state->skip && gz_skip(state) == -1)
@@ -593,7 +597,8 @@ char * Z_EXPORT PREFIX(gzgets)(gzFile file, char *buf, z_int32_t len) {
     /* check that there was no (serious) error */
     if (state->err != Z_OK && state->err != Z_BUF_ERROR && !state->again)
         return NULL;
-    PREFIX(gz_error)(state, Z_OK, NULL);
+    if (state->again)
+        PREFIX(gz_error)(state, Z_OK, NULL);
 
     /* process a skip request */
     if (state->skip && gz_skip(state) == -1)
