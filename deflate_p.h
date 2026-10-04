@@ -202,7 +202,10 @@ Z_FORCEINLINE static uint32_t max_match_continues(const unsigned char *window, u
 /* Same but force premature exit if necessary. */
 #define FLUSH_BLOCK(s, window, last) { \
     FLUSH_BLOCK_ONLY(s, window, last); \
-    if (s->strm->avail_out == 0) return (last) ? finish_started : need_more; \
+    if (s->strm->avail_out == 0) { \
+        if (!(last)) return need_more; \
+        if (s->pending != 0 || s->wrap != 0) return finish_started; \
+    } \
 }
 
 /* Maximum stored block length in deflate format (not including header). */
