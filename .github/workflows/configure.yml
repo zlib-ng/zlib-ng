@@ -83,14 +83,14 @@ jobs:
             packages: qemu-user gcc-aarch64-linux-gnu libc-dev-arm64-cross
 
           - name: Ubuntu GCC MIPS
-            os: ubuntu-latest
+            os: ubuntu-24.04
             compiler: mips-linux-gnu-gcc
             configure-args: --warn
             chost: mips-linux-gnu
             packages: qemu-user gcc-mips-linux-gnu libc-dev-mips-cross
 
           - name: Ubuntu GCC MIPS64
-            os: ubuntu-latest
+            os: ubuntu-24.04
             compiler: mips64-linux-gnuabi64-gcc
             configure-args: --warn
             chost: mips64-linux-gnuabi64
