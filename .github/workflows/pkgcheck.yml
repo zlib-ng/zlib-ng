@@ -43,7 +43,7 @@ jobs:
             packages: qemu-user gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross
 
           - name: Ubuntu GCC MIPS
-            os: ubuntu-latest
+            os: ubuntu-24.04
             chost: mips-linux-gnu
             compiler: mips-linux-gnu-gcc
             cxx-compiler: mips-linux-gnu-g++
@@ -51,7 +51,7 @@ jobs:
             packages: qemu-user gcc-mips-linux-gnu g++-mips-linux-gnu libc6-dev-mips-cross
 
           - name: Ubuntu GCC MIPS64
-            os: ubuntu-latest
+            os: ubuntu-24.04
             chost: mips64-linux-gnuabi64
             compiler: mips64-linux-gnuabi64-gcc
             cxx-compiler: mips64-linux-gnuabi64-g++
