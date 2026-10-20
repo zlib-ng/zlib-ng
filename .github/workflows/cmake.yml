@@ -402,7 +402,7 @@ jobs:
             parallels-jobs: 1
 
           - name: Ubuntu Clang-15
-            os: ubuntu-latest
+            os: ubuntu-24.04
             compiler: clang-15
             cxx-compiler: clang++-15
             cmake-args: -DCMAKE_LINKER_TYPE=LLD
