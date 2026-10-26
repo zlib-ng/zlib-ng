@@ -218,7 +218,7 @@ static gzFile gz_open(const void *path, int fd, const char *mode) {
     if (fd == -2) {
         len = wcstombs(NULL, (const wchar_t *)path, 0);
         if (len == (size_t)-1)
-            len = 0;
+            len = 0;            /* not representable in the current locale */
     } else
 #endif
         len = strlen((const char *)path);
@@ -228,13 +228,10 @@ static gzFile gz_open(const void *path, int fd, const char *mode) {
         return NULL;
     }
 #ifdef WIDECHAR
-    if (fd == -2)
-        if (len) {
-            wcstombs(state->path, (const wchar_t *)path, len + 1);
-        } else {
+    if (fd == -2) {
+        if (len == 0 || wcstombs(state->path, (const wchar_t *)path, len + 1) != len)
             *(state->path) = 0;
-        }
-    else
+    } else
 #endif
         (void)snprintf(state->path, len + 1, "%s", (const char *)path);
 
