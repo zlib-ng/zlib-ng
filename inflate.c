@@ -1139,11 +1139,11 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 strm->total_out += out;
                 state->total += out;
 
-                /* compute crc32 checksum if not in raw mode */
-                if (INFLATE_NEED_CHECKSUM(strm) && state->wrap & 4) {
-                    if (out) {
-                        inf_chksum(strm, put - out, out);
-                    }
+                /* out is reset below, so update the window here, as inf_leave would have */
+                if (out && INFLATE_NEED_UPDATEWINDOW(strm) && (state->wsize || flush != Z_FINISH)) {
+                    updatewindow(strm, put, out, state->wrap & 4);
+                } else if (out && INFLATE_NEED_CHECKSUM(strm) && state->wrap & 4) {
+                    inf_chksum(strm, put - out, out);
                 }
                 out = left;
                 if ((state->wrap & 4) && (
