@@ -517,6 +517,8 @@ int32_t Z_EXPORT PREFIX(deflateResetKeep)(PREFIX3(stream) *strm) {
         strm->adler = ADLER32_INITIAL_VALUE;
     s->last_flush = -2;
 
+    s->block_open = 0;
+
     zng_tr_init(s);
 
     /* Keep the window and the hash, but drop what was left unfinished */
