@@ -55,7 +55,7 @@ jobs:
             compiler: arm-linux-gnueabihf-gcc
             configure-args: --warn
             chost: arm-linux-gnueabihf
-            packages: qemu-user gcc-arm-linux-gnueabihf libc-dev-armel-cross
+            packages: qemu-user gcc-arm-linux-gnueabihf libc-dev-armhf-cross
 
           - name: Ubuntu GCC ARM HF No Neon No ARMv8
             os: ubuntu-24.04-arm
@@ -63,7 +63,7 @@ jobs:
             compiler: arm-linux-gnueabihf-gcc
             configure-args: --warn --without-neon --without-armv8
             chost: arm-linux-gnueabihf
-            packages: qemu-user gcc-arm-linux-gnueabihf libc-dev-armel-cross
+            packages: qemu-user gcc-arm-linux-gnueabihf libc-dev-armhf-cross
 
           - name: Ubuntu GCC ARM HF Compat No Opt
             os: ubuntu-24.04-arm
@@ -71,7 +71,7 @@ jobs:
             compiler: arm-linux-gnueabihf-gcc
             configure-args: --warn --zlib-compat --without-optimizations --without-new-strategies
             chost: arm-linux-gnueabihf
-            packages: qemu-user gcc-arm-linux-gnueabihf libc-dev-armel-cross
+            packages: qemu-user gcc-arm-linux-gnueabihf libc-dev-armhf-cross
 
           - name: Ubuntu GCC AARCH64
             os: ubuntu-24.04-arm
@@ -236,7 +236,7 @@ jobs:
             compiler: loongarch64-linux-gnu-gcc-14
             configure-args: --warn --static
             chost: loongarch64-linux-gnu
-            packages: qemu-user gcc-14-loongarch64-linux-gnu g++-14-loongarch64-linux-gnu libc-dev-loong64-cross
+            packages: qemu-user qemu-user-binfmt gcc-14-loongarch64-linux-gnu g++-14-loongarch64-linux-gnu libc-dev-loong64-cross
             cflags: -static
             ldflags: -static
 
@@ -246,7 +246,7 @@ jobs:
             compiler: loongarch64-linux-gnu-gcc-14
             configure-args: --warn --static --zlib-compat --without-optimizations --without-new-strategies
             chost: loongarch64-linux-gnu
-            packages: qemu-user gcc-14-loongarch64-linux-gnu g++-14-loongarch64-linux-gnu libc-dev-loong64-cross
+            packages: qemu-user qemu-user-binfmt gcc-14-loongarch64-linux-gnu g++-14-loongarch64-linux-gnu libc-dev-loong64-cross
             cflags: -static
             ldflags: -static
 
@@ -355,8 +355,13 @@ jobs:
     - name: Install packages (Ubuntu)
       if: runner.os == 'Linux' && matrix.packages
       run: |
-        sudo apt-get update
-        sudo apt-get install -y ${{ matrix.packages }}
+        PACKAGES="${{ matrix.packages }}"
+        for i in 1 2 3; do
+          sudo apt-get update && \
+          sudo apt-get install -y --allow-downgrades --no-install-recommends $PACKAGES && \
+          break
+          [ "$i" -lt 3 ] && sleep 10 || exit 1
+        done
 
     - name: Update package cache (Ubuntu)
       if: runner.os == 'Linux' && matrix.packages && steps.restore-apt-cache.outputs.cache-hit != 'true'
