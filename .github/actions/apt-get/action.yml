@@ -1,0 +1,39 @@
+name: APT get
+description: Installs APT packages, retrying up to 3 times on failure
+inputs:
+  packages:
+    description: Space-separated list of packages to install
+    required: true
+runs:
+  using: "composite"
+  steps:
+    - name: Configure APT retries
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
+        echo 'Acquire::http::Timeout "30";' | sudo tee -a /etc/apt/apt.conf.d/80-retries
+        echo 'Acquire::https::Timeout "30";' | sudo tee -a /etc/apt/apt.conf.d/80-retries
+
+    - name: APT - Update repos (Ubuntu)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        for i in 1 2 3; do
+          sudo apt-get update && break
+          [ "$i" -lt 3 ] && sleep 15 || exit 1
+          echo 'Acquire::http::Proxy "false";' | sudo tee /etc/apt/apt.conf.d/80-no-proxy
+          echo 'Acquire::https::Proxy "false";' | sudo tee -a /etc/apt/apt.conf.d/80-no-proxy
+        done
+
+    - name: APT - Install packages (Ubuntu)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        PACKAGES="${{ inputs.packages }}"
+        for i in 1 2 3; do
+          sudo apt-get install -y --allow-downgrades --no-install-recommends $PACKAGES && break
+          [ "$i" -lt 3 ] && sleep 15 || exit 1
+          echo 'Acquire::http::Proxy "false";' | sudo tee /etc/apt/apt.conf.d/80-no-proxy
+          echo 'Acquire::https::Proxy "false";' | sudo tee -a /etc/apt/apt.conf.d/80-no-proxy
+        done

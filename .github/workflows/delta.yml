@@ -211,17 +211,10 @@ jobs:
           path: build-base
 
       - name: Install packages (Ubuntu)
-        run: |
-          PACKAGES="cmake ninja-build abigail-tools $PACKAGES"
-          if [ -n "$QEMU_BIN" ]; then
-            PACKAGES="$PACKAGES qemu-user"
-          fi
-          for i in 1 2 3; do
-            sudo apt-get update && \
-            sudo apt-get install -y --allow-downgrades --no-install-recommends $PACKAGES && \
-            break
-            [ "$i" -lt 3 ] && sleep 10 || exit 1
-          done
+        uses: ./build-head/.github/actions/apt-get
+        with:
+          # the qemu-user package provides the $QEMU_BIN binary
+          packages: cmake ninja-build abigail-tools ${{ env.PACKAGES }} ${{ env.QEMU_BIN != '' && 'qemu-user' || '' }}
 
       - name: Cache bloaty
         id: cache-bloaty

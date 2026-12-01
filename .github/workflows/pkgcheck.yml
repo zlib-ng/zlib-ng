@@ -117,14 +117,9 @@ jobs:
 
     - name: Install packages (Ubuntu)
       if: runner.os == 'Linux'
-      run: |
-        PACKAGES="abigail-tools diffoscope ninja-build ${{ matrix.packages }}"
-        for i in 1 2 3; do
-          sudo apt-get update && \
-          sudo apt-get install -y --allow-downgrades --no-install-recommends $PACKAGES && \
-          break
-          [ "$i" -lt 3 ] && sleep 10 || exit 1
-        done
+      uses: ./.github/actions/apt-get
+      with:
+        packages: abigail-tools diffoscope ninja-build ${{ matrix.packages }}
 
     - name: Install packages (macOS)
       if: runner.os == 'macOS'
