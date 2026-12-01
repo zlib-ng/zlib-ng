@@ -3,11 +3,14 @@
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
+#include <vector>
+
 #include <gtest/gtest.h>
 
 extern "C" {
 #  include "zbuild.h"
 #  include "arch_functions.h"
+#  include "adler32_p.h"
 #  include "test_cpu_features.h"
 #  include "hash_test_strings_p.h"
 }
@@ -30,6 +33,65 @@ public:
 
 INSTANTIATE_TEST_SUITE_P(adler32_copy, adler32_copy_variant, testing::ValuesIn(hash_tests));
 
+/* Bytewise reference that reduces after every byte */
+static uint32_t adler32_ref(uint32_t adler, const uint8_t *buf, size_t len) {
+    uint32_t sum2 = (adler >> 16) & 0xffff;
+    adler &= 0xffff;
+    while (len--) {
+        adler = (adler + *buf++) % 65521U;
+        sum2 = (sum2 + adler) % 65521U;
+    }
+    return adler | (sum2 << 16);
+}
+
+/* Every short length at every source alignment. Guard bytes around the destination catch a
+ * store outside it. */
+static void adler32_copy_lengths(adler32_copy_func copyfunc) {
+    static uint8_t dstbuf[64 + 16 + 320 + 64];
+    for (size_t offset = 0; offset < 32; offset++) {
+        for (size_t len = 0; len <= 320; len++) {
+            /* Allocated to size so that sanitizers see a read outside the data */
+            size_t size = offset + len;
+            std::vector<uint8_t> mem(size ? size : 1);
+            uint8_t *src = mem.data() + offset;
+            uint32_t x = (uint32_t)(offset * 321 + len);
+            for (size_t i = 0; i < len; i++) {
+                x = x * 1664525 + 1013904223;
+                src[i] = (uint8_t)(x >> 24);
+            }
+            uint8_t *dst = dstbuf + 64 + ((offset * 7 + len) & 15);
+            memset(dstbuf, 0xa5, sizeof(dstbuf));
+
+            uint32_t adler = copyfunc(0x12345678, dst, src, len);
+
+            EXPECT_EQ(adler, adler32_ref(0x12345678, src, len)) << "offset " << offset << " len " << len;
+            EXPECT_EQ(0, memcmp(dst, src, len)) << "offset " << offset << " len " << len;
+            size_t stray = 0;
+            for (uint8_t *p = dstbuf; p < dstbuf + sizeof(dstbuf); p++) {
+                if ((p < dst || p >= dst + len) && *p != 0xa5) {
+                    stray++;
+                }
+            }
+            EXPECT_EQ(stray, (size_t)0) << "offset " << offset << " len " << len;
+        }
+    }
+}
+
+/* Lengths around one and two NMAX blocks, with the data and starting sums that grow the sums fastest */
+static void adler32_copy_blocks(adler32_copy_func copyfunc) {
+    std::vector<uint8_t> src(2 * NMAX + 32 + 32, 0xff);
+    std::vector<uint8_t> dst(2 * NMAX + 32);
+    for (size_t base = NMAX; base <= 2 * NMAX; base += NMAX) {
+        for (size_t len = base - 64; len <= base + 32; len++) {
+            uint32_t expect = adler32_ref(0xfff0fff0, src.data(), len);
+            for (size_t offset = 0; offset < 32; offset++) {
+                EXPECT_EQ(copyfunc(0xfff0fff0, dst.data(), src.data() + offset, len), expect)
+                    << "offset " << offset << " len " << len;
+            }
+        }
+    }
+}
+
 #define TEST_ADLER32_COPY(name, copyfunc, support_flag) \
     TEST_P(adler32_copy_variant, name) { \
         if (!(support_flag)) { \
@@ -38,6 +100,22 @@ INSTANTIATE_TEST_SUITE_P(adler32_copy, adler32_copy_variant, testing::ValuesIn(h
             return; \
         } \
         adler32_copy_test(copyfunc, GetParam()); \
+    } \
+    TEST(adler32_copy_lengths, name) { \
+        if (!(support_flag)) { \
+            GTEST_SKIP(); \
+            Z_UNREACHABLE(); \
+            return; \
+        } \
+        adler32_copy_lengths(copyfunc); \
+    } \
+    TEST(adler32_copy_blocks, name) { \
+        if (!(support_flag)) { \
+            GTEST_SKIP(); \
+            Z_UNREACHABLE(); \
+            return; \
+        } \
+        adler32_copy_blocks(copyfunc); \
     }
 
 // Base test
