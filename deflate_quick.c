@@ -227,7 +227,7 @@ Z_FORCEINLINE static block_state deflate_quick_impl(deflate_state *s, int flush,
     s->strstart = strstart;
     s->insert = strstart < (STD_MIN_MATCH - 1) ? strstart : (STD_MIN_MATCH - 1);
     if (UNLIKELY(last)) {
-        if (quick_end_block(s, strstart, 1, static_emit))
+        if (quick_end_block(s, strstart, 1, static_emit) && (s->pending != 0 || s->wrap != 0))
             return finish_started;
         return finish_done;
     }
