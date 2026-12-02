@@ -595,54 +595,56 @@ static Z_NOINLINE uint32_t crc32_chorba_medium_nondestructive(uint32_t crc, cons
         for (; i + 300*8+64 < len && i <= stop; i += 64) {
             uint64_t in1, in2, in3, in4;
             uint64_t in5, in6, in7, in8;
-            size_t in_offset = i/8 - base;
+            /* Offsets from one pointer per block, since RISC-V addressing adds only a 12-bit offset */
+            uint64_t *bb = bitbuffer + (i/8 - base);
+            const uint64_t *in = input + i/8;
 
-            in1 = input[i / sizeof(uint64_t) + 0] ^ bitbuffer[in_offset + 0];
-            in2 = input[i / sizeof(uint64_t) + 1] ^ bitbuffer[in_offset + 1];
-            in3 = input[i / sizeof(uint64_t) + 2] ^ bitbuffer[in_offset + 2];
-            in4 = input[i / sizeof(uint64_t) + 3] ^ bitbuffer[in_offset + 3];
-            in5 = input[i / sizeof(uint64_t) + 4] ^ bitbuffer[in_offset + 4];
-            in6 = input[i / sizeof(uint64_t) + 5] ^ bitbuffer[in_offset + 5];
-            in7 = input[i / sizeof(uint64_t) + 6] ^ bitbuffer[in_offset + 6];
-            in8 = input[i / sizeof(uint64_t) + 7] ^ bitbuffer[in_offset + 7];
+            in1 = in[0] ^ bb[0];
+            in2 = in[1] ^ bb[1];
+            in3 = in[2] ^ bb[2];
+            in4 = in[3] ^ bb[3];
+            in5 = in[4] ^ bb[4];
+            in6 = in[5] ^ bb[5];
+            in7 = in[6] ^ bb[6];
+            in8 = in[7] ^ bb[7];
 
             // [0, 145, 183, 211]
 
-            bitbuffer[in_offset + 0 + 145] ^= in1;
-            bitbuffer[in_offset + 1 + 145] ^= in2;
-            bitbuffer[in_offset + 2 + 145] ^= in3;
-            bitbuffer[in_offset + 3 + 145] ^= in4;
-            bitbuffer[in_offset + 4 + 145] ^= in5;
-            bitbuffer[in_offset + 5 + 145] ^= in6;
-            bitbuffer[in_offset + 6 + 145] ^= in7;
-            bitbuffer[in_offset + 7 + 145] ^= in8;
+            bb[0 + 145] ^= in1;
+            bb[1 + 145] ^= in2;
+            bb[2 + 145] ^= in3;
+            bb[3 + 145] ^= in4;
+            bb[4 + 145] ^= in5;
+            bb[5 + 145] ^= in6;
+            bb[6 + 145] ^= in7;
+            bb[7 + 145] ^= in8;
 
-            bitbuffer[in_offset + 0 + 183] ^= in1;
-            bitbuffer[in_offset + 1 + 183] ^= in2;
-            bitbuffer[in_offset + 2 + 183] ^= in3;
-            bitbuffer[in_offset + 3 + 183] ^= in4;
-            bitbuffer[in_offset + 4 + 183] ^= in5;
-            bitbuffer[in_offset + 5 + 183] ^= in6;
-            bitbuffer[in_offset + 6 + 183] ^= in7;
-            bitbuffer[in_offset + 7 + 183] ^= in8;
+            bb[0 + 183] ^= in1;
+            bb[1 + 183] ^= in2;
+            bb[2 + 183] ^= in3;
+            bb[3 + 183] ^= in4;
+            bb[4 + 183] ^= in5;
+            bb[5 + 183] ^= in6;
+            bb[6 + 183] ^= in7;
+            bb[7 + 183] ^= in8;
 
-            bitbuffer[in_offset + 0 + 211] ^= in1;
-            bitbuffer[in_offset + 1 + 211] ^= in2;
-            bitbuffer[in_offset + 2 + 211] ^= in3;
-            bitbuffer[in_offset + 3 + 211] ^= in4;
-            bitbuffer[in_offset + 4 + 211] ^= in5;
-            bitbuffer[in_offset + 5 + 211] ^= in6;
-            bitbuffer[in_offset + 6 + 211] ^= in7;
-            bitbuffer[in_offset + 7 + 211] ^= in8;
+            bb[0 + 211] ^= in1;
+            bb[1 + 211] ^= in2;
+            bb[2 + 211] ^= in3;
+            bb[3 + 211] ^= in4;
+            bb[4 + 211] ^= in5;
+            bb[5 + 211] ^= in6;
+            bb[6 + 211] ^= in7;
+            bb[7 + 211] ^= in8;
 
-            bitbuffer[in_offset + 0 + 300] = in1;
-            bitbuffer[in_offset + 1 + 300] = in2;
-            bitbuffer[in_offset + 2 + 300] = in3;
-            bitbuffer[in_offset + 3 + 300] = in4;
-            bitbuffer[in_offset + 4 + 300] = in5;
-            bitbuffer[in_offset + 5 + 300] = in6;
-            bitbuffer[in_offset + 6 + 300] = in7;
-            bitbuffer[in_offset + 7 + 300] = in8;
+            bb[0 + 300] = in1;
+            bb[1 + 300] = in2;
+            bb[2 + 300] = in3;
+            bb[3 + 300] = in4;
+            bb[4 + 300] = in5;
+            bb[5 + 300] = in6;
+            bb[6 + 300] = in7;
+            bb[7 + 300] = in8;
         }
         if (i + 300*8+64 >= len)
             break;
