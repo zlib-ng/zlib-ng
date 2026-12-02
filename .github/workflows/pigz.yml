@@ -25,7 +25,7 @@ jobs:
             os: ubuntu-latest
             cache-key: clang17
             compiler: clang-17
-            packages: clang-17 llvm-17 llvm-17-tools
+            packages: clang-17 llvm-17 llvm-17-tools libclang-rt-17-dev
             gcov-exec: llvm-cov-17 gcov
             coverage: ubuntu_clang_pigz
 
@@ -33,7 +33,7 @@ jobs:
             os: ubuntu-latest
             cache-key: clang17
             compiler: clang-17
-            packages: clang-17 llvm-17 llvm-17-tools
+            packages: clang-17 llvm-17 llvm-17-tools libclang-rt-17-dev
             gcov-exec: llvm-cov-17 gcov
             coverage: ubuntu_clang_pigz_no_optim
             cmake-args: -DWITH_OPTIM=OFF
@@ -42,7 +42,7 @@ jobs:
             os: ubuntu-latest
             cache-key: clang17
             compiler: clang-17
-            packages: clang-17 llvm-17 llvm-17-tools
+            packages: clang-17 llvm-17 llvm-17-tools libclang-rt-17-dev
             gcov-exec: llvm-cov-17 gcov
             coverage: ubuntu_clang_pigz_no_threads
             cmake-args: -DWITH_THREADS=OFF -DPIGZ_VERSION=v2.8
@@ -80,12 +80,15 @@ jobs:
         packages: ${{ matrix.packages }}
         cache-key: ${{ matrix.cache-key }}
 
+    - name: Add ubuntu toolchain PPA (Ubuntu)
+      if: runner.os == 'Linux' && matrix.packages
+      run: sudo add-apt-repository ppa:ubuntu-toolchain-r/test
+
     - name: Install packages (Ubuntu)
       if: runner.os == 'Linux' && matrix.packages
-      run: |
-        sudo add-apt-repository ppa:ubuntu-toolchain-r/test
-        sudo apt-get update
-        sudo apt-get install -y ${{ matrix.packages }}
+      uses: ./.github/actions/apt-get
+      with:
+        packages: ${{ matrix.packages }}
 
     - name: Update package cache (Ubuntu)
       if: runner.os == 'Linux' && matrix.packages && steps.restore-apt-cache.outputs.cache-hit != 'true'
