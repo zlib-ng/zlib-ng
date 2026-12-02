@@ -575,6 +575,10 @@ Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8
 }
 
 #  if CHORBA_W == 8
+/* AArch64 folds a shift into each XOR, and in-order RISC-V cores are bound by the medium variant's
+ * loads and stores, so the small variant keeps up with or outruns the medium one on both */
+#    if !(defined(ARCH_ARM) && defined(ARCH_64BIT)) && !defined(ARCH_RISCV)
+#      define CHORBA_USE_MEDIUM
 /* Implement Chorba algorithm from https://arxiv.org/abs/2412.16398. Kept out of the dispatcher, so
  * shorter inputs do not pay for its 16 KB stack frame. */
 static Z_NOINLINE uint32_t crc32_chorba_medium_nondestructive(uint32_t crc, const uint8_t *buf, size_t len) {
@@ -657,6 +661,7 @@ static Z_NOINLINE uint32_t crc32_chorba_medium_nondestructive(uint32_t crc, cons
     buf += base * sizeof(uint64_t);
     return chorba_buffered_tail(buf, i - base * sizeof(uint64_t), len - base * sizeof(uint64_t), bitbuffer, SIZE_MAX);
 }
+#    endif
 
 /* Implement Chorba algorithm from https://arxiv.org/abs/2412.16398 */
 Z_INTERNAL uint32_t crc32_chorba_small_nondestructive(uint32_t crc, const uint8_t *buf, size_t len) {
@@ -805,8 +810,10 @@ Z_INTERNAL uint32_t crc32_chorba(uint32_t crc, const uint8_t *buf, size_t len) {
     if (len > CHORBA_LARGE_THRESHOLD)
         return crc32_chorba_118960_nondestructive(crc, buf, len);
 #if CHORBA_W == 8
+#  ifdef CHORBA_USE_MEDIUM
     if (len > CHORBA_MEDIUM_LOWER_THRESHOLD)
         return crc32_chorba_medium_nondestructive(crc, buf, len);
+#  endif
     return crc32_chorba_small_nondestructive(crc, buf, len);
 #else
     return crc32_chorba_small_nondestructive_32bit(crc, buf, len);
