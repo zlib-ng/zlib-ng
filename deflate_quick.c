@@ -39,8 +39,10 @@ extern const ct_data static_dtree[D_CODES];
         s->block_open = 0; \
         s->block_start = (int)s->strstart; \
         PREFIX(flush_pending)(s->strm); \
-        if (s->strm->avail_out == 0) \
-            return (last) ? finish_started : need_more; \
+        if (s->strm->avail_out == 0) { \
+            if (!(last)) return need_more; \
+            if (s->pending != 0 || s->wrap != 0) return finish_started; \
+        } \
     } \
 }
 
