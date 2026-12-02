@@ -434,6 +434,40 @@ Z_INTERNAL Z_NOINLINE uint32_t chorba_small_tail(const uint8_t *buf, size_t i, s
         ACCUM_ROUND(next1, next2, next3, next4, next5); \
     } while (0)
 
+#if CHORBA_W == 8
+/* Finishes a buffered variant. Forty-word rounds run while the buffer goes on without wrapping,
+ * single words carry the stream up to a wrap, and the tail folds what is left. */
+Z_INTERNAL Z_NOINLINE uint32_t chorba_buffered_tail(const uint8_t *buf, size_t i, size_t len,
+                                                    const chorba_word_t *pending_buf, size_t mask) {
+    /* The calling function ensured that this is aligned correctly */
+    const chorba_worda_t *input = (const chorba_worda_t*)buf;
+    const chorba_worda_t *pending = (const chorba_worda_t*)pending_buf;
+    uint64_t next1 = 0;
+    uint64_t next2 = 0;
+    uint64_t next3 = 0;
+    uint64_t next4 = 0;
+    uint64_t next5 = 0;
+
+    for (;;) {
+        for (; (i + 256 + 40 + 32 + 32) < len && mask - ((i / sizeof(uint64_t)) & mask) >= 39; i += 32) {
+            /* From a stream word's index to its place in the buffer, constant until the wrap */
+            size_t skew = ((i / sizeof(uint64_t)) & mask) - (i / sizeof(uint64_t));
+            CHORBA_SMALL_ROUNDS(BUF);
+        }
+        if ((i + 256 + 40 + 32 + 32) >= len)
+            break;
+        /* Fewer than forty words before the buffer wraps */
+        do {
+            uint64_t in1 = CHORBA_TAIL_WORD(0) ^ next1;
+            CHORBA_TAIL_FOLD(in1);
+            i += sizeof(uint64_t);
+        } while (((i / sizeof(uint64_t)) & mask) != 0);
+    }
+
+    return chorba_small_tail(buf, i, len, pending_buf, mask, next1, next2, next3, next4, next5);
+}
+#endif
+
 #endif /* CRC32_CHORBA_FALLBACK || CRC32_CHORBA_SSE_FALLBACK */
 
 #ifdef CRC32_CHORBA_FALLBACK
@@ -532,7 +566,7 @@ Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8
         bitbuffer[(j + (i / sizeof(chorba_word_t))) % bitbuffer_size_zwords] = 0;
     }
 
-    crc = chorba_small_tail(buf, i, len, (const chorba_word_t*)bitbuffer, bitbuffer_size_zwords - 1, CHORBA_NO_CARRY);
+    crc = chorba_buffered_tail(buf, i, len, (const chorba_word_t*)bitbuffer, bitbuffer_size_zwords - 1);
 
 #if defined(__EMSCRIPTEN__)
     zng_free(bitbuffer);
@@ -604,7 +638,7 @@ Z_INTERNAL uint32_t crc32_chorba_32768_nondestructive(uint32_t crc, const uint8_
         bitbuffer[(i/8 + 7 + 300)] = in8;
     }
 
-    return chorba_small_tail(buf, i, len, bitbuffer, SIZE_MAX, CHORBA_NO_CARRY);
+    return chorba_buffered_tail(buf, i, len, bitbuffer, SIZE_MAX);
 }
 
 /* Implement Chorba algorithm from https://arxiv.org/abs/2412.16398 */

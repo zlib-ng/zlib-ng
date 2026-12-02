@@ -42,6 +42,13 @@
 Z_INTERNAL uint32_t chorba_small_tail(const uint8_t *buf, size_t i, size_t len, const chorba_word_t *pending, size_t mask,
                                       CHORBA_CARRY_PARAMS);
 
+/* The end of a buffered variant from byte i, the words it still owes in pending under mask */
+#if CHORBA_W == 8
+Z_INTERNAL uint32_t chorba_buffered_tail(const uint8_t *buf, size_t i, size_t len, const chorba_word_t *pending, size_t mask);
+#else
+#  define chorba_buffered_tail(buf, i, len, pending, mask) chorba_small_tail(buf, i, len, pending, mask, CHORBA_NO_CARRY)
+#endif
+
 Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8_t *buf, size_t len);
 Z_INTERNAL uint32_t crc32_chorba_32768_nondestructive(uint32_t crc, const uint8_t *buf, size_t len);
 Z_INTERNAL uint32_t crc32_chorba_small_nondestructive(uint32_t crc, const uint8_t *buf, size_t len);
