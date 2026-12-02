@@ -82,7 +82,7 @@ jobs:
             compiler: gcc
             cxx-compiler: g++
             cmake-args: -DCMAKE_C_STANDARD=17
-            cflags: -DUSE_MMAP
+            cflags: -DUSE_MMAP -DPKZIP_BUG_WORKAROUND
             coverage: ubuntu_gcc_c17_mmap
 
           - name: Ubuntu GCC C23 REDUCED_MEM
