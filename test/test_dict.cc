@@ -96,3 +96,53 @@ TEST(dictionary, basic) {
 
     EXPECT_TRUE(strncmp((char*)uncompr, hello, sizeof(hello)) == 0);
 }
+
+/* The header and dictionary id consumed before Z_NEED_DICT count toward total_in. */
+TEST(dictionary, need_dict_total_in) {
+    PREFIX3(stream) c_stream, d_stream;
+    uint8_t compr[128], uncompr[128];
+    uint32_t compr_len;
+    int err;
+
+    memset(&c_stream, 0, sizeof(c_stream));
+    memset(&d_stream, 0, sizeof(d_stream));
+
+    err = PREFIX(deflateInit)(&c_stream, Z_DEFAULT_COMPRESSION);
+    ASSERT_EQ(err, Z_OK);
+    err = PREFIX(deflateSetDictionary)(&c_stream, (const unsigned char *)dictionary, (int)sizeof(dictionary));
+    EXPECT_EQ(err, Z_OK);
+
+    c_stream.next_in = (z_const unsigned char *)hello;
+    c_stream.avail_in = (uint32_t)hello_len;
+    c_stream.next_out = compr;
+    c_stream.avail_out = (uint32_t)sizeof(compr);
+    err = PREFIX(deflate)(&c_stream, Z_FINISH);
+    EXPECT_EQ(err, Z_STREAM_END);
+    compr_len = (uint32_t)c_stream.total_out;
+    err = PREFIX(deflateEnd)(&c_stream);
+    EXPECT_EQ(err, Z_OK);
+
+    err = PREFIX(inflateInit)(&d_stream);
+    ASSERT_EQ(err, Z_OK);
+    d_stream.next_in = compr;
+    d_stream.avail_in = compr_len;
+    d_stream.next_out = uncompr;
+    d_stream.avail_out = (uint32_t)sizeof(uncompr);
+
+    err = PREFIX(inflate)(&d_stream, Z_NO_FLUSH);
+    EXPECT_EQ(err, Z_NEED_DICT);
+    /* Two header bytes and four dictionary id bytes. */
+    EXPECT_EQ(d_stream.total_in, 6U);
+    EXPECT_EQ(d_stream.avail_in, compr_len - 6);
+
+    err = PREFIX(inflateSetDictionary)(&d_stream, (const unsigned char *)dictionary, (int)sizeof(dictionary));
+    EXPECT_EQ(err, Z_OK);
+    err = PREFIX(inflate)(&d_stream, Z_FINISH);
+    EXPECT_EQ(err, Z_STREAM_END);
+    EXPECT_EQ(d_stream.total_in, compr_len);
+    EXPECT_EQ(d_stream.total_out, (uint32_t)hello_len);
+
+    err = PREFIX(inflateEnd)(&d_stream);
+    EXPECT_EQ(err, Z_OK);
+    EXPECT_TRUE(strncmp((char *)uncompr, hello, sizeof(hello)) == 0);
+}
