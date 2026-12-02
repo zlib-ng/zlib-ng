@@ -251,6 +251,189 @@ Z_INTERNAL Z_NOINLINE uint32_t chorba_small_tail(const uint8_t *buf, size_t i, s
     return ~crc32_copy_small((uint32_t)next1, NULL, (uint8_t*)final, len - i, sizeof(final) - 1, 0);
 }
 
+/* Word k past byte i of the stream. BUF folds in what the buffer owes it, through skew */
+#define CHORBA_SMALL_IN(src, k) Z_U64_FROM_LE(input[i / sizeof(uint64_t) + (k)] CHORBA_SMALL_XOR_##src(k))
+#define CHORBA_SMALL_XOR_NONE(k)
+#define CHORBA_SMALL_XOR_BUF(k) ^ pending[i / sizeof(uint64_t) + (k) + skew]
+
+/* Forty words of the small variant: eight folded forward, then eight four-word rounds.
+ * Advances i by 288 bytes, the caller's loop adds the last 32. */
+#define CHORBA_SMALL_ROUNDS(src) \
+    do { \
+        uint64_t in1; \
+        uint64_t in2; \
+        uint64_t in3; \
+        uint64_t in4; \
+        uint64_t a1, a2, a3, a4; \
+        uint64_t b1, b2, b3, b4; \
+        uint64_t c1, c2, c3, c4; \
+        uint64_t d1, d2, d3, d4; \
+        \
+        uint64_t chorba1 = CHORBA_SMALL_IN(src, 0) ^ next1; \
+        uint64_t chorba2 = CHORBA_SMALL_IN(src, 1) ^ next2; \
+        uint64_t chorba3 = CHORBA_SMALL_IN(src, 2) ^ next3; \
+        uint64_t chorba4 = CHORBA_SMALL_IN(src, 3) ^ next4; \
+        uint64_t chorba5 = CHORBA_SMALL_IN(src, 4) ^ next5; \
+        uint64_t chorba6 = CHORBA_SMALL_IN(src, 5); \
+        uint64_t chorba7 = CHORBA_SMALL_IN(src, 6) ^ chorba1; \
+        uint64_t chorba8 = CHORBA_SMALL_IN(src, 7) ^ chorba2; \
+        \
+        i += 8 * 8; \
+        \
+        /* 0-3 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ chorba3; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ chorba4 ^ chorba1; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ a1 ^ chorba5 ^ chorba2 ^ chorba1; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ a2 ^ b1 ^ chorba6 ^ chorba3 ^ chorba2; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        /* chorba5 already consumed next5, clear it so ACCUM_ROUND \
+           does not xor the stale value into next1 */ \
+        next5 = 0; \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 4-7 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba7 ^ chorba4 ^ chorba3; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba8 ^ chorba5 ^ chorba4; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba6 ^ chorba5; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba7 ^ chorba6; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 8-11 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba8 ^ chorba7 ^ chorba1; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba8 ^ chorba2; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba3; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba4; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 12-15 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba5 ^ chorba1; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba6 ^ chorba2 ^ chorba1; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba7 ^ chorba3 ^ chorba2 ^ chorba1; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba4 ^ chorba3 ^ chorba2; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 16-19 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba5 ^ chorba4 ^ chorba3 ^ chorba1; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba6 ^ chorba5 ^ chorba4 ^ chorba1 ^ chorba2; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba7 ^ chorba6 ^ chorba5 ^ chorba2 ^ chorba3; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba7 ^ chorba6 ^ chorba3 ^ chorba4 ^ chorba1; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 20-23 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba8 ^ chorba7 ^ chorba4 ^ chorba5 ^ chorba2 ^ chorba1; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba8 ^ chorba5 ^ chorba6 ^ chorba3 ^ chorba2; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba7 ^ chorba6 ^ chorba4 ^ chorba3 ^ chorba1; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba7 ^ chorba5 ^ chorba4 ^ chorba2 ^ chorba1; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 24-27 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba8 ^ chorba6 ^ chorba5 ^ chorba3 ^ chorba2 ^ chorba1; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba7 ^ chorba6 ^ chorba4 ^ chorba3 ^ chorba2; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba8 ^ chorba7 ^ chorba5 ^ chorba4 ^ chorba3; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba6 ^ chorba5 ^ chorba4; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 28-31 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba7 ^ chorba6 ^ chorba5; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba8 ^ chorba7 ^ chorba6; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba8 ^ chorba7; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba8; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+    } while (0)
+
 #endif /* CRC32_CHORBA_FALLBACK || CRC32_CHORBA_SSE_FALLBACK */
 
 #ifdef CRC32_CHORBA_FALLBACK
@@ -438,179 +621,7 @@ Z_INTERNAL uint32_t crc32_chorba_small_nondestructive(uint32_t crc, const uint8_
 
     /* This is weird, doing for vs while drops 10% off the exec time */
     for (; (i + 256 + 40 + 32 + 32) < len; i += 32) {
-        uint64_t in1;
-        uint64_t in2;
-        uint64_t in3;
-        uint64_t in4;
-        uint64_t a1, a2, a3, a4;
-        uint64_t b1, b2, b3, b4;
-        uint64_t c1, c2, c3, c4;
-        uint64_t d1, d2, d3, d4;
-
-
-        uint64_t chorba1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1;
-        uint64_t chorba2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2;
-        uint64_t chorba3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3;
-        uint64_t chorba4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4;
-        uint64_t chorba5 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 4]) ^ next5;
-        uint64_t chorba6 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 5]);
-        uint64_t chorba7 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 6]) ^ chorba1;
-        uint64_t chorba8 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 7]) ^ chorba2;
-
-        i += 8 * 8;
-
-        /* 0-3 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ chorba3;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ chorba4 ^ chorba1;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ a1 ^ chorba5 ^ chorba2 ^ chorba1;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ a2 ^ b1 ^ chorba6 ^ chorba3 ^ chorba2;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        /* chorba5 already consumed next5, clear it so ACCUM_ROUND
-           does not xor the stale value into next1 */
-        next5 = 0;
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 4-7 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba7 ^ chorba4 ^ chorba3;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba8 ^ chorba5 ^ chorba4;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba6 ^ chorba5;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba7 ^ chorba6;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 8-11 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba8 ^ chorba7 ^ chorba1;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba8 ^ chorba2;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba3;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba4;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 12-15 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba5 ^ chorba1;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba6 ^ chorba2 ^ chorba1;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba7 ^ chorba3 ^ chorba2 ^ chorba1;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba4 ^ chorba3 ^ chorba2;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 16-19 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba5 ^ chorba4 ^ chorba3 ^ chorba1;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba6 ^ chorba5 ^ chorba4 ^ chorba1 ^ chorba2;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba7 ^ chorba6 ^ chorba5 ^ chorba2 ^ chorba3;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba7 ^ chorba6 ^ chorba3 ^ chorba4 ^ chorba1;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 20-23 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba8 ^ chorba7 ^ chorba4 ^ chorba5 ^ chorba2 ^ chorba1;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba8 ^ chorba5 ^ chorba6 ^ chorba3 ^ chorba2;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba7 ^ chorba6 ^ chorba4 ^ chorba3 ^ chorba1;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba7 ^ chorba5 ^ chorba4 ^ chorba2 ^ chorba1;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 24-27 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba8 ^ chorba6 ^ chorba5 ^ chorba3 ^ chorba2 ^ chorba1;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba7 ^ chorba6 ^ chorba4 ^ chorba3 ^ chorba2;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba8 ^ chorba7 ^ chorba5 ^ chorba4 ^ chorba3;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba6 ^ chorba5 ^ chorba4;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 28-31 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba7 ^ chorba6 ^ chorba5;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba8 ^ chorba7 ^ chorba6;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba8 ^ chorba7;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba8;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
+        CHORBA_SMALL_ROUNDS(NONE);
     }
 
     return chorba_small_tail(buf, i, len, NULL, 0, next1, next2, next3, next4, next5);
