@@ -161,7 +161,7 @@ static inline void fold_block_16(const uint8_t **src, uint8_t **dst, size_t *len
     __m512i zmm_crc0, zmm_crc1, zmm_crc2, zmm_crc3;
     __m512i zmm_t0, zmm_t1, zmm_t2, zmm_t3;
     __m512i z_low0, z_high0;
-    const __m512i zmm_fold4 = _mm512_set4_epi32(0x00000001, 0x54442bd4, 0x00000001, 0xc6e41596);
+    const __m512i zmm_fold4 = _mm512_set4_epi32(0x00000001, 0x54442bd4, 0x00000001, (int32_t)0xc6e41596);
     const __m512i zmm_fold16 = _mm512_set4_epi32(0x00000001, 0x1542778a, 0x00000001, 0x322d1430);
 
     zmm_crc0 = _mm512_loadu_si512((__m512i *)*src);
@@ -558,10 +558,10 @@ Z_FORCEINLINE static uint32_t crc32_copy_impl(uint32_t crc, uint8_t *dst, const 
     if (len == 0)
         return crc;
 
-    const __m128i xmm_fold4 = _mm_set_epi32(0x00000001, 0x54442bd4, 0x00000001, 0xc6e41596);
+    const __m128i xmm_fold4 = _mm_set_epi32(0x00000001, 0x54442bd4, 0x00000001, (int32_t)0xc6e41596);
 
     __m128i xmm_t0, xmm_t1, xmm_t2, xmm_t3;
-    __m128i xmm_crc0 = _mm_cvtsi32_si128(0x9db42487);
+    __m128i xmm_crc0 = _mm_cvtsi32_si128((int32_t)0x9db42487);
     __m128i xmm_crc1 = _mm_setzero_si128();
     __m128i xmm_crc2 = _mm_setzero_si128();
     __m128i xmm_crc3 = _mm_setzero_si128();
@@ -577,7 +577,7 @@ Z_FORCEINLINE static uint32_t crc32_copy_impl(uint32_t crc, uint8_t *dst, const 
             _mm_storeu_si128((__m128i *)dst, xmm_t0);
             dst += 16;
         }
-        xmm_crc3 = z128_xor3_epi64(xmm_crc3, xmm_t0, _mm_cvtsi32_si128(crc));
+        xmm_crc3 = z128_xor3_epi64(xmm_crc3, xmm_t0, _mm_cvtsi32_si128((int32_t)crc));
     }
 
 #if defined(X86_VPCLMULQDQ) && defined(__AVX512F__)
@@ -669,8 +669,9 @@ Z_FORCEINLINE static uint32_t crc32_copy_impl(uint32_t crc, uint8_t *dst, const 
         xmm_crc3 = _mm_xor_si128(xmm_crc3, xmm_t0);
     }
 
-    const __m128i k12 = _mm_set_epi32(0x00000001, 0x751997d0, 0x00000000, 0xccaa009e);
-    const __m128i barrett_k = _mm_set_epi32(0x00000001, 0xdb710640, 0xb4e5b025, 0xf7011641);
+    const __m128i k12 = _mm_set_epi32(0x00000001, 0x751997d0, 0x00000000, (int32_t)0xccaa009e);
+    const __m128i barrett_k = _mm_set_epi32(0x00000001, (int32_t)0xdb710640, (int32_t)0xb4e5b025,
+                                            (int32_t)0xf7011641);
 
     /* Fold 4x128-bit into a single 128-bit value using k1/k2 constants */
     __m128i x_low0  = _mm_clmulepi64_si128(xmm_crc0, k12, 0x01);

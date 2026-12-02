@@ -24,19 +24,19 @@ typedef __m128i halfchunk_t;
 #define HAVE_HALF_CHUNK
 
 static inline void chunkmemset_1(uint8_t *from, chunk_t *chunk) {
-    *chunk = _mm256_set1_epi8(*from);
+    *chunk = _mm256_set1_epi8((char)*from);
 }
 
 static inline void chunkmemset_2(uint8_t *from, chunk_t *chunk) {
-    *chunk = _mm256_set1_epi16(zng_memread_2(from));
+    *chunk = _mm256_set1_epi16((int16_t)zng_memread_2(from));
 }
 
 static inline void chunkmemset_4(uint8_t *from, chunk_t *chunk) {
-    *chunk = _mm256_set1_epi32(zng_memread_4(from));
+    *chunk = _mm256_set1_epi32((int32_t)zng_memread_4(from));
 }
 
 static inline void chunkmemset_8(uint8_t *from, chunk_t *chunk) {
-    *chunk = _mm256_set1_epi64x(zng_memread_8(from));
+    *chunk = _mm256_set1_epi64x((int64_t)zng_memread_8(from));
 }
 
 static inline void chunkmemset_16(uint8_t *from, chunk_t *chunk) {
