@@ -575,70 +575,85 @@ Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8
 }
 
 #  if CHORBA_W == 8
-/* Implement Chorba algorithm from https://arxiv.org/abs/2412.16398 */
-Z_INTERNAL uint32_t crc32_chorba_32768_nondestructive(uint32_t crc, const uint8_t *buf, size_t len) {
+/* Implement Chorba algorithm from https://arxiv.org/abs/2412.16398. Kept out of the dispatcher, so
+ * shorter inputs do not pay for its 16 KB stack frame. */
+static Z_NOINLINE uint32_t crc32_chorba_medium_nondestructive(uint32_t crc, const uint8_t *buf, size_t len) {
     /* The calling function ensured that this is aligned correctly */
     const uint64_t* input = (const uint64_t*)buf;
-    uint64_t bitbuffer[32768 / sizeof(uint64_t)];
-    memset(bitbuffer, 0, 32768);
-    bitbuffer[0] = Z_U64_TO_LE(~crc);
-
+    uint64_t bitbuffer[CHORBA_SLIDE_WORDS + 8];
+    size_t base = 0;   /* stream word at the front of the buffer */
     size_t i = 0;
 
-    for(; i + 300*8+64 < len; i += 64) {
-        uint64_t in1, in2, in3, in4;
-        uint64_t in5, in6, in7, in8;
-        size_t in_offset = (i/8);
+    /* Words below 300 are folded into before any block stores them, words from 300 are stored first */
+    memset(bitbuffer, 0, 300 * sizeof(uint64_t));
+    bitbuffer[0] = Z_U64_TO_LE(~crc);
 
-        in1 = input[i / sizeof(uint64_t) + 0] ^ bitbuffer[in_offset + 0];
-        in2 = input[i / sizeof(uint64_t) + 1] ^ bitbuffer[in_offset + 1];
-        in3 = input[i / sizeof(uint64_t) + 2] ^ bitbuffer[in_offset + 2];
-        in4 = input[i / sizeof(uint64_t) + 3] ^ bitbuffer[in_offset + 3];
-        in5 = input[i / sizeof(uint64_t) + 4] ^ bitbuffer[in_offset + 4];
-        in6 = input[i / sizeof(uint64_t) + 5] ^ bitbuffer[in_offset + 5];
-        in7 = input[i / sizeof(uint64_t) + 6] ^ bitbuffer[in_offset + 6];
-        in8 = input[i / sizeof(uint64_t) + 7] ^ bitbuffer[in_offset + 7];
+    for (;;) {
+        /* Blocks while the buffer has room for the 300 words ahead. The slide stays outside this
+         * loop, since a branch in it stops GCC from vectorizing the rounds. */
+        size_t stop = (base + CHORBA_SLIDE_WORDS - 300 - 8) * sizeof(uint64_t);
+        for (; i + 300*8+64 < len && i <= stop; i += 64) {
+            uint64_t in1, in2, in3, in4;
+            uint64_t in5, in6, in7, in8;
+            size_t in_offset = i/8 - base;
 
-        // [0, 145, 183, 211]
+            in1 = input[i / sizeof(uint64_t) + 0] ^ bitbuffer[in_offset + 0];
+            in2 = input[i / sizeof(uint64_t) + 1] ^ bitbuffer[in_offset + 1];
+            in3 = input[i / sizeof(uint64_t) + 2] ^ bitbuffer[in_offset + 2];
+            in4 = input[i / sizeof(uint64_t) + 3] ^ bitbuffer[in_offset + 3];
+            in5 = input[i / sizeof(uint64_t) + 4] ^ bitbuffer[in_offset + 4];
+            in6 = input[i / sizeof(uint64_t) + 5] ^ bitbuffer[in_offset + 5];
+            in7 = input[i / sizeof(uint64_t) + 6] ^ bitbuffer[in_offset + 6];
+            in8 = input[i / sizeof(uint64_t) + 7] ^ bitbuffer[in_offset + 7];
 
-        bitbuffer[(i/8 + 0 + 145)] ^= in1;
-        bitbuffer[(i/8 + 1 + 145)] ^= in2;
-        bitbuffer[(i/8 + 2 + 145)] ^= in3;
-        bitbuffer[(i/8 + 3 + 145)] ^= in4;
-        bitbuffer[(i/8 + 4 + 145)] ^= in5;
-        bitbuffer[(i/8 + 5 + 145)] ^= in6;
-        bitbuffer[(i/8 + 6 + 145)] ^= in7;
-        bitbuffer[(i/8 + 7 + 145)] ^= in8;
+            // [0, 145, 183, 211]
 
-        bitbuffer[(i/8 + 0 + 183)] ^= in1;
-        bitbuffer[(i/8 + 1 + 183)] ^= in2;
-        bitbuffer[(i/8 + 2 + 183)] ^= in3;
-        bitbuffer[(i/8 + 3 + 183)] ^= in4;
-        bitbuffer[(i/8 + 4 + 183)] ^= in5;
-        bitbuffer[(i/8 + 5 + 183)] ^= in6;
-        bitbuffer[(i/8 + 6 + 183)] ^= in7;
-        bitbuffer[(i/8 + 7 + 183)] ^= in8;
+            bitbuffer[in_offset + 0 + 145] ^= in1;
+            bitbuffer[in_offset + 1 + 145] ^= in2;
+            bitbuffer[in_offset + 2 + 145] ^= in3;
+            bitbuffer[in_offset + 3 + 145] ^= in4;
+            bitbuffer[in_offset + 4 + 145] ^= in5;
+            bitbuffer[in_offset + 5 + 145] ^= in6;
+            bitbuffer[in_offset + 6 + 145] ^= in7;
+            bitbuffer[in_offset + 7 + 145] ^= in8;
 
-        bitbuffer[(i/8 + 0 + 211)] ^= in1;
-        bitbuffer[(i/8 + 1 + 211)] ^= in2;
-        bitbuffer[(i/8 + 2 + 211)] ^= in3;
-        bitbuffer[(i/8 + 3 + 211)] ^= in4;
-        bitbuffer[(i/8 + 4 + 211)] ^= in5;
-        bitbuffer[(i/8 + 5 + 211)] ^= in6;
-        bitbuffer[(i/8 + 6 + 211)] ^= in7;
-        bitbuffer[(i/8 + 7 + 211)] ^= in8;
+            bitbuffer[in_offset + 0 + 183] ^= in1;
+            bitbuffer[in_offset + 1 + 183] ^= in2;
+            bitbuffer[in_offset + 2 + 183] ^= in3;
+            bitbuffer[in_offset + 3 + 183] ^= in4;
+            bitbuffer[in_offset + 4 + 183] ^= in5;
+            bitbuffer[in_offset + 5 + 183] ^= in6;
+            bitbuffer[in_offset + 6 + 183] ^= in7;
+            bitbuffer[in_offset + 7 + 183] ^= in8;
 
-        bitbuffer[(i/8 + 0 + 300)] = in1;
-        bitbuffer[(i/8 + 1 + 300)] = in2;
-        bitbuffer[(i/8 + 2 + 300)] = in3;
-        bitbuffer[(i/8 + 3 + 300)] = in4;
-        bitbuffer[(i/8 + 4 + 300)] = in5;
-        bitbuffer[(i/8 + 5 + 300)] = in6;
-        bitbuffer[(i/8 + 6 + 300)] = in7;
-        bitbuffer[(i/8 + 7 + 300)] = in8;
+            bitbuffer[in_offset + 0 + 211] ^= in1;
+            bitbuffer[in_offset + 1 + 211] ^= in2;
+            bitbuffer[in_offset + 2 + 211] ^= in3;
+            bitbuffer[in_offset + 3 + 211] ^= in4;
+            bitbuffer[in_offset + 4 + 211] ^= in5;
+            bitbuffer[in_offset + 5 + 211] ^= in6;
+            bitbuffer[in_offset + 6 + 211] ^= in7;
+            bitbuffer[in_offset + 7 + 211] ^= in8;
+
+            bitbuffer[in_offset + 0 + 300] = in1;
+            bitbuffer[in_offset + 1 + 300] = in2;
+            bitbuffer[in_offset + 2 + 300] = in3;
+            bitbuffer[in_offset + 3 + 300] = in4;
+            bitbuffer[in_offset + 4 + 300] = in5;
+            bitbuffer[in_offset + 5 + 300] = in6;
+            bitbuffer[in_offset + 6 + 300] = in7;
+            bitbuffer[in_offset + 7 + 300] = in8;
+        }
+        if (i + 300*8+64 >= len)
+            break;
+        memcpy(bitbuffer, bitbuffer + (i/8 - base), 300 * sizeof(uint64_t));
+        base = i/8;
     }
 
-    return chorba_buffered_tail(buf, i, len, bitbuffer, SIZE_MAX);
+    /* The tail reads whole words up to the end of the stream, past the last block's stores */
+    memset(bitbuffer + (i/8 - base) + 300, 0, (len - i - 300*8 + 7) & ~(size_t)7);
+    buf += base * sizeof(uint64_t);
+    return chorba_buffered_tail(buf, i - base * sizeof(uint64_t), len - base * sizeof(uint64_t), bitbuffer, SIZE_MAX);
 }
 
 /* Implement Chorba algorithm from https://arxiv.org/abs/2412.16398 */
@@ -788,8 +803,8 @@ Z_INTERNAL uint32_t crc32_chorba(uint32_t crc, const uint8_t *buf, size_t len) {
     if (len > CHORBA_LARGE_THRESHOLD)
         return crc32_chorba_118960_nondestructive(crc, buf, len);
 #if CHORBA_W == 8
-    if (len > CHORBA_MEDIUM_LOWER_THRESHOLD && len <= CHORBA_MEDIUM_UPPER_THRESHOLD)
-        return crc32_chorba_32768_nondestructive(crc, buf, len);
+    if (len > CHORBA_MEDIUM_LOWER_THRESHOLD)
+        return crc32_chorba_medium_nondestructive(crc, buf, len);
     return crc32_chorba_small_nondestructive(crc, buf, len);
 #else
     return crc32_chorba_small_nondestructive_32bit(crc, buf, len);

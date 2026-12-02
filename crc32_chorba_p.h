@@ -12,9 +12,13 @@
 
 /* The large variant is exact from 29750 words: two fixed passes of 14880 and a ring reach of 14870.
  * 64-bit builds start it at the next multiple of 4 KB, 30208 words. */
-#define CHORBA_MEDIUM_UPPER_THRESHOLD 32768
 #define CHORBA_MEDIUM_LOWER_THRESHOLD 8192
 #define CHORBA_SMALL_THRESHOLD_64BIT 47
+
+/* The medium kernels' buffer in words. A block that would run past it first moves the 300 words still
+ * owed to the front, so the buffer stays in the L1 cache at any input length. */
+#define CHORBA_SLIDE_WORDS 2048
+
 #ifdef ARCH_64BIT
 #  define CHORBA_LARGE_THRESHOLD (sizeof(chorba_word_t) * 30208)
 #  define CHORBA_SMALL_THRESHOLD 47
@@ -53,7 +57,6 @@ Z_INTERNAL uint32_t chorba_buffered_tail(const uint8_t *buf, size_t i, size_t le
 #endif
 
 Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8_t *buf, size_t len);
-Z_INTERNAL uint32_t crc32_chorba_32768_nondestructive(uint32_t crc, const uint8_t *buf, size_t len);
 Z_INTERNAL uint32_t crc32_chorba_small_nondestructive(uint32_t crc, const uint8_t *buf, size_t len);
 Z_INTERNAL uint32_t crc32_chorba_small_nondestructive_32bit(uint32_t crc, const uint8_t *buf, size_t len);
 

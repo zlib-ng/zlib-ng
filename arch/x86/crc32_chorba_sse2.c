@@ -275,10 +275,6 @@ static uint32_t chorba_small_nondestructive_sse2(uint32_t crc, const uint8_t *bu
     return chorba_small_tail(buf, i, len, NULL, 0, CHORBA_CARRY_FROM(carry));
 }
 
-/* The medium kernel's buffer in words. A block that would run past it first moves the 300 words still
- * owed to the front, so the buffer stays in the L1 cache at any input length. */
-#define CHORBA_SLIDE_WORDS 2048
-
 /* XORs the block, shifted one word up, into the buffer off words past w. The offsets the kernel folds
  * at are odd, so the shift keeps every access aligned. */
 #define CHORBA_FOLD_AT(off) \
