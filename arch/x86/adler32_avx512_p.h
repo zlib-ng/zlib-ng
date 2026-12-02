@@ -29,7 +29,7 @@ static inline uint32_t _mm512_reduce_add_epu32(__m512i x) {
     __m128i sum3 = _mm_shuffle_epi32(sum2, 0x01);
     __m128i sum4 = _mm_add_epi32(sum2, sum3);
 
-    return _mm_cvtsi128_si32(sum4);
+    return (uint32_t)_mm_cvtsi128_si32(sum4);
 }
 
 static inline uint32_t partial_hsum(__m512i x) {
