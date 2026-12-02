@@ -485,7 +485,7 @@ Z_INTERNAL Z_NOINLINE uint32_t chorba_buffered_tail(const uint8_t *buf, size_t i
  * @param len Length of input data
  * @return Computed CRC32 value
  *
- * @note Requires minimum input size of 118960 + 512 bytes
+ * @note Requires minimum input size of 29750 words, 238000 bytes on 64-bit builds
  * @note Uses 128KB temporary buffer
  */
 Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8_t *buf, size_t len) {
