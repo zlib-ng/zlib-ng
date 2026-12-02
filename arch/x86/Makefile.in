@@ -41,7 +41,6 @@ all: \
 	compare256_avx512.o compare256_avx512.lo \
 	compare256_sse2.o compare256_sse2.lo \
 	crc32_chorba_sse2.o crc32_chorba_sse2.lo \
-	crc32_chorba_sse41.o crc32_chorba_sse41.lo \
 	crc32_pclmulqdq.o crc32_pclmulqdq.lo \
 	crc32_vpclmulqdq_avx2.o crc32_vpclmulqdq_avx2.lo \
 	crc32_vpclmulqdq_avx512.o crc32_vpclmulqdq_avx512.lo \
@@ -101,12 +100,6 @@ crc32_chorba_sse2.o:
 
 crc32_chorba_sse2.lo:
 	$(CC) $(SFLAGS) $(SSE2FLAG) $(NOLTOFLAG) -DPIC $(INCLUDES) -c -o $@ $(SRCDIR)/crc32_chorba_sse2.c
-
-crc32_chorba_sse41.o:
-	$(CC) $(CFLAGS) $(SSE41FLAG) $(NOLTOFLAG) $(INCLUDES) -c -o $@ $(SRCDIR)/crc32_chorba_sse41.c
-
-crc32_chorba_sse41.lo:
-	$(CC) $(SFLAGS) $(SSE41FLAG) $(NOLTOFLAG) -DPIC $(INCLUDES) -c -o $@ $(SRCDIR)/crc32_chorba_sse41.c
 
 crc32_pclmulqdq.o:
 	$(CC) $(CFLAGS) $(PCLMULFLAG) $(SSE42FLAG) $(NOLTOFLAG) $(INCLUDES) -c -o $@ $(SRCDIR)/crc32_pclmulqdq.c
