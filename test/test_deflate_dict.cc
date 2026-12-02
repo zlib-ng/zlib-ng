@@ -52,3 +52,45 @@ TEST(deflate, dictionary) {
     free(dict_new);
     free(dict_len);
 }
+
+/* A raw stream accepts a dictionary only on a block boundary. */
+TEST(deflate, set_dictionary_raw_mid_block) {
+    static const uint8_t dict[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+    uint8_t plain[200], compr[512];
+    int level, err;
+    size_t i;
+
+    for (i = 0; i < sizeof(plain); i++)
+        plain[i] = (uint8_t)('a' + (i * 7) % 11);
+
+    for (level = 0; level <= 9; level++) {
+        PREFIX3(stream) strm;
+
+        memset(&strm, 0, sizeof(strm));
+        err = PREFIX(deflateInit2)(&strm, level, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
+        ASSERT_EQ(err, Z_OK);
+
+        err = PREFIX(deflateSetDictionary)(&strm, dict, (uint32_t)sizeof(dict));
+        EXPECT_EQ(err, Z_OK) << "level " << level << " before any input";
+
+        strm.next_in = plain;
+        strm.avail_in = (uint32_t)sizeof(plain);
+        strm.next_out = compr;
+        strm.avail_out = (uint32_t)sizeof(compr);
+        err = PREFIX(deflate)(&strm, Z_NO_FLUSH);
+        EXPECT_EQ(err, Z_OK);
+
+#ifdef S390_DFLTCC_DEFLATE
+        /* DFLTCC compresses level 1 in hardware and leaves the block state untouched. */
+        if (level == 1) {
+            PREFIX(deflateEnd)(&strm);
+            continue;
+        }
+#endif
+        err = PREFIX(deflateSetDictionary)(&strm, dict, (uint32_t)sizeof(dict));
+        EXPECT_EQ(err, Z_STREAM_ERROR) << "level " << level << " in the middle of a block";
+
+        /* The stream is abandoned unfinished, so deflateEnd() reports Z_DATA_ERROR. */
+        PREFIX(deflateEnd)(&strm);
+    }
+}
