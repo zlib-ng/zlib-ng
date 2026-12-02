@@ -10,11 +10,13 @@
 
 /* Size thresholds for Chorba algorithm variants */
 
-#define CHORBA_LARGE_THRESHOLD (sizeof(chorba_word_t) * 64 * 1024)
+/* The large variant is exact from 29750 words: two fixed passes of 14880 and a ring reach of 14870.
+ * 64-bit builds start it at the next multiple of 4 KB, 30208 words. */
 #define CHORBA_MEDIUM_UPPER_THRESHOLD 32768
 #define CHORBA_MEDIUM_LOWER_THRESHOLD 8192
 #define CHORBA_SMALL_THRESHOLD_64BIT 47
 #ifdef ARCH_64BIT
+#  define CHORBA_LARGE_THRESHOLD (sizeof(chorba_word_t) * 30208)
 #  define CHORBA_SMALL_THRESHOLD 47
 #  define CHORBA_W 8
 #  define CHORBA_CARRY_WORDS 5
@@ -25,6 +27,7 @@
 #  define CHORBA_WORD_TO_LE(word) Z_U64_TO_LE(word)
     typedef uint64_t chorba_word_t;
 #else
+#  define CHORBA_LARGE_THRESHOLD (sizeof(chorba_word_t) * 64 * 1024)
 #  define CHORBA_SMALL_THRESHOLD 43
 #  define CHORBA_W 4
 #  define CHORBA_CARRY_WORDS 10
