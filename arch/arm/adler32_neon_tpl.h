@@ -74,7 +74,7 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
             dst += align_diff;
         src += align_diff;
         len -= align_diff;
-        n = ALIGN_DOWN(n - align_diff, 32);
+        n = ALIGN_DOWN(n - align_diff, (size_t)32);
     }
 
     while (len >= 16) {

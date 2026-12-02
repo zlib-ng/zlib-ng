@@ -75,7 +75,7 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
         vs2_0 = _mm_setzero_si128();
         vs1_0 = vs1;
 
-        k = ALIGN_DOWN(MIN(len, n), 16);
+        k = ALIGN_DOWN(MIN(len, n), (size_t)16);
         len -= k;
 
         while (k >= 32) {

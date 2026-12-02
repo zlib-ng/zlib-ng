@@ -32,7 +32,7 @@ rem_peel:
     const __m128i dot3v = _mm_set1_epi16(1);
 
     while (len >= 16) {
-        size_t k = ALIGN_DOWN(MIN(len, NMAX), 16);
+        size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)16);
         len -= k;
 
         vs1 = _mm_cvtsi32_si128(adler0);
