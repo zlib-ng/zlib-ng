@@ -47,7 +47,7 @@ rem_peel:
         vs1_0 = vs1;
         vs3 = _mm512_setzero_si512();
 
-        size_t k = ALIGN_DOWN(MIN(len, NMAX), 64);
+        size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)64);
         len -= k;
 
         while (k >= 64) {

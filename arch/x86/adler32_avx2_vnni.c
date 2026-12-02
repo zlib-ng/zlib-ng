@@ -53,7 +53,7 @@ rempeel:
         vs2_0a = zero;
         vs2_0b = zero;
 
-        size_t k = ALIGN_DOWN(MIN(len, NMAX), 32);
+        size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)32);
         len -= k;
 
         /* We might get a tad bit more ILP here if we sum to a second register in the loop */
