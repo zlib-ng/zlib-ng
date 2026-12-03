@@ -199,7 +199,10 @@ Z_FORCEINLINE static uint32_t max_match_continues(const unsigned char *window, u
     PREFIX(flush_pending)(s->strm); \
 }
 
-/* Same but force premature exit if necessary. */
+/* Same but force premature exit if necessary. A full output buffer after the last block of a raw
+ * stream with nothing pending is not a premature exit, the stream is complete and the caller returns
+ * finish_done.
+ */
 #define FLUSH_BLOCK(s, window, last) { \
     FLUSH_BLOCK_ONLY(s, window, last); \
     if (s->strm->avail_out == 0) { \
