@@ -131,6 +131,16 @@ TEST(gzfile_api_errors, dopen_negative_fd) {
     EXPECT_EQ(PREFIX(gzdopen)(-1, "rb"), (gzFile)NULL);
 }
 
+/* gzdopen() with a negative file descriptor other than -1:
+ * - -2 and -5 are rejected too, instead of creating a file named after the
+ *   descriptor. */
+TEST(gzfile_api_errors, dopen_other_negative_fd) {
+    EXPECT_EQ(PREFIX(gzdopen)(-2, "wb"), (gzFile)NULL);
+    EXPECT_EQ(PREFIX(gzdopen)(-5, "wb"), (gzFile)NULL);
+    remove("<fd:-2>");
+    remove("<fd:-5>");
+}
+
 /* gzdopen() with a read-write mode on a valid descriptor:
  * - "+" is rejected even though the underlying fd is open. */
 TEST(gzfile_api_errors, dopen_plus_mode) {
