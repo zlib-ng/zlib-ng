@@ -854,6 +854,24 @@ TEST(gzfile_api_errors, direct_modes) {
     remove("gzapi_err_direct_gz.gz");
 }
 
+/* gzdirect() after a deferred seek on a plain file:
+ * - gzdirect() reads the start of the file to detect its type and must apply
+ *   the pending 5-byte skip to what it read, so the next byte is '5'. */
+TEST(gzfile_api_errors, direct_pending_seek) {
+    const uint8_t data[20] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+                              'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'};
+    ASSERT_TRUE(write_raw_file("gzapi_err_direct_plain.gz", data, sizeof(data)));
+
+    gzFile file = PREFIX(gzopen)("gzapi_err_direct_plain.gz", "rb");
+    ASSERT_NE(file, (gzFile)NULL);
+    EXPECT_EQ(PREFIX(gzseek)(file, 5, SEEK_CUR), 5);
+    EXPECT_EQ(PREFIX(gzdirect)(file), 1);
+    EXPECT_EQ(PREFIX(gzgetc)(file), '5');
+    EXPECT_EQ(PREFIX(gztell)(file), 6);
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+    remove("gzapi_err_direct_plain.gz");
+}
+
 /* ========================================================================== */
 /* gzwrite / gzfwrite                                                         */
 /* ========================================================================== */
