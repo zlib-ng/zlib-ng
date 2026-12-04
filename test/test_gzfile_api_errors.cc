@@ -756,6 +756,23 @@ TEST(gzfile_api_errors, gets_zero_len) {
     remove("gzapi_err_gets.gz");
 }
 
+/* gzgets() with a length of 1:
+ * - there is only room for the terminating zero, so the call returns an empty
+ *   string and reads nothing. */
+TEST(gzfile_api_errors, gets_one_len) {
+    const uint8_t data[5] = {'h', 'e', 'l', 'l', 'o'};
+    ASSERT_TRUE(write_gzip_file("gzapi_err_gets.gz", data, sizeof(data)));
+
+    gzFile file = PREFIX(gzopen)("gzapi_err_gets.gz", "rb");
+    ASSERT_NE(file, (gzFile)NULL);
+    char buf[16] = {'x'};
+    EXPECT_EQ(PREFIX(gzgets)(file, buf, 1), buf);
+    EXPECT_EQ(buf[0], '\0');
+    EXPECT_EQ(PREFIX(gzgetc)(file), 'h');
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+    remove("gzapi_err_gets.gz");
+}
+
 /* gzgets() on a write-mode descriptor:
  * - the call returns NULL. */
 TEST(gzfile_api_errors, gets_write_file) {
