@@ -334,6 +334,37 @@ TEST(gzfile_api_errors, seek_read_offset_overflow) {
     remove("gzapi_err_seek.gz");
 }
 
+/* gzseek() that fails after a deferred forward seek while reading:
+ * - the pending 5-byte skip survives the rejected seek, so the position stays
+ *   at 5 and the next byte read is the sixth. */
+TEST(gzfile_api_errors, seek_read_failure_keeps_position) {
+    const uint8_t data[10] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'};
+    ASSERT_TRUE(write_gzip_file("gzapi_err_seek.gz", data, sizeof(data)));
+
+    gzFile file = PREFIX(gzopen)("gzapi_err_seek.gz", "rb");
+    ASSERT_NE(file, (gzFile)NULL);
+    EXPECT_EQ(PREFIX(gzseek)(file, 5, SEEK_CUR), 5);
+    EXPECT_EQ(PREFIX(gzseek)(file, -100, SEEK_CUR), -1);
+    EXPECT_EQ(PREFIX(gztell)(file), 5);
+    EXPECT_EQ(PREFIX(gzgetc)(file), '5');
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+    remove("gzapi_err_seek.gz");
+}
+
+/* gzseek() that fails after a deferred forward seek while writing:
+ * - the pending 10-byte zero fill survives the rejected back seek, so the
+ *   position stays at 13. */
+TEST(gzfile_api_errors, seek_write_failure_keeps_position) {
+    gzFile file = PREFIX(gzopen)("gzapi_err_seek.gz", "wb");
+    ASSERT_NE(file, (gzFile)NULL);
+    EXPECT_EQ(PREFIX(gzwrite)(file, "abc", 3), 3);
+    EXPECT_EQ(PREFIX(gzseek)(file, 10, SEEK_CUR), 13);
+    EXPECT_EQ(PREFIX(gzseek)(file, -100, SEEK_CUR), -1);
+    EXPECT_EQ(PREFIX(gztell)(file), 13);
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+    remove("gzapi_err_seek.gz");
+}
+
 /* ========================================================================== */
 /* gzbuffer                                                                   */
 /* ========================================================================== */
