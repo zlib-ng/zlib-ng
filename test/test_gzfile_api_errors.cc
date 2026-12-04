@@ -493,24 +493,27 @@ TEST(gzfile_api_errors, fread_overflow) {
 }
 
 /* gzread() on a file with a corrupted CRC32 trailer:
- * - the read fails with -1;
- * - the error code is Z_DATA_ERROR;
+ * - the first read returns the 5 payload bytes decoded before the check;
+ * - the error code is already Z_DATA_ERROR after that read;
  * - the error message names the file and reports the checksum mismatch,
  *   proving that validation reached the CRC trailer (a wrong NLEN would
- *   fail earlier with "invalid stored block lengths"). */
+ *   fail earlier with "invalid stored block lengths");
+ * - the next read fails with -1. */
 TEST(gzfile_api_errors, read_corrupt_crc) {
     ASSERT_TRUE(write_corrupt_crc_file("gzapi_err_crc.gz"));
 
     gzFile file = PREFIX(gzopen)("gzapi_err_crc.gz", "rb");
     ASSERT_NE(file, (gzFile)NULL);
     uint8_t buf[16];
-    EXPECT_EQ(PREFIX(gzread)(file, buf, (unsigned)sizeof(buf)), -1);
+    EXPECT_EQ(PREFIX(gzread)(file, buf, (unsigned)sizeof(buf)), 5);
+    EXPECT_EQ(memcmp(buf, "hello", 5), 0);
     int errnum = Z_OK;
     const char *msg = PREFIX(gzerror)(file, &errnum);
     EXPECT_EQ(errnum, Z_DATA_ERROR);
     ASSERT_NE(msg, (const char *)NULL);
     EXPECT_NE(strstr(msg, "gzapi_err_crc.gz"), (char *)NULL);
     EXPECT_NE(strstr(msg, "incorrect data check"), (char *)NULL);
+    EXPECT_EQ(PREFIX(gzread)(file, buf, (unsigned)sizeof(buf)), -1);
     EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
     remove("gzapi_err_crc.gz");
 }
@@ -546,6 +549,7 @@ TEST(gzfile_api_errors, read_truncated_stream) {
 }
 
 /* gzread() after a fatal error has been set:
+ * - the read that hits the error still returns the data decoded before it;
  * - further reads are rejected with -1 without consuming input. */
 TEST(gzfile_api_errors, read_after_fatal_error) {
     ASSERT_TRUE(write_corrupt_crc_file("gzapi_err_crc.gz"));
@@ -553,6 +557,7 @@ TEST(gzfile_api_errors, read_after_fatal_error) {
     gzFile file = PREFIX(gzopen)("gzapi_err_crc.gz", "rb");
     ASSERT_NE(file, (gzFile)NULL);
     uint8_t buf[16];
+    EXPECT_EQ(PREFIX(gzread)(file, buf, (unsigned)sizeof(buf)), 5);
     EXPECT_EQ(PREFIX(gzread)(file, buf, (unsigned)sizeof(buf)), -1);
     EXPECT_EQ(PREFIX(gzread)(file, buf, (unsigned)sizeof(buf)), -1);
     int errnum = Z_OK;
