@@ -309,6 +309,27 @@ TEST(gzfile_api_errors, seek_write_backward) {
     remove("gzapi_err_seek.gz");
 }
 
+/* gzseek() past the end of a read stream, run by gzungetc(-1):
+ * - the skip stops at the end of the 10 bytes, so gztell() reports 10 rather
+ *   than the requested 100, and gzeof() is set, for gzip and plain files. */
+TEST(gzfile_api_errors, seek_read_past_end) {
+    const uint8_t data[10] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'};
+    ASSERT_TRUE(write_gzip_file("gzapi_err_seek.gz", data, sizeof(data)));
+    ASSERT_TRUE(write_raw_file("gzapi_err_seek.txt", data, sizeof(data)));
+
+    const char *paths[] = {"gzapi_err_seek.gz", "gzapi_err_seek.txt"};
+    for (const char *path : paths) {
+        gzFile file = PREFIX(gzopen)(path, "rb");
+        ASSERT_NE(file, (gzFile)NULL) << path;
+        EXPECT_EQ(PREFIX(gzseek)(file, 100, SEEK_SET), 100) << path;
+        EXPECT_EQ(PREFIX(gzungetc)(-1, file), -1) << path;
+        EXPECT_EQ(PREFIX(gztell)(file), 10) << path;
+        EXPECT_EQ(PREFIX(gzeof)(file), 1) << path;
+        EXPECT_EQ(PREFIX(gzclose)(file), Z_OK) << path;
+        remove(path);
+    }
+}
+
 /* gzseek() to a position before the start of a read stream:
  * - after consuming all 5 bytes, seeking to -6 relative lands before byte 0
  *   and is rejected. */
