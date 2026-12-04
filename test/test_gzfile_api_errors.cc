@@ -19,6 +19,8 @@
 #  include <io.h>
 #endif
 
+#include <limits>
+
 #include <gtest/gtest.h>
 
 /* ========================================================================== */
@@ -311,6 +313,23 @@ TEST(gzfile_api_errors, seek_read_before_start) {
     uint8_t buf[16];
     ASSERT_EQ(PREFIX(gzread)(file, buf, (unsigned)sizeof(buf)), 5);
     EXPECT_EQ(PREFIX(gzseek)(file, -6, SEEK_CUR), -1);
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+    remove("gzapi_err_seek.gz");
+}
+
+/* gzseek() past the largest representable offset:
+ * - a deferred seek to 10 bytes below the largest offset succeeds, and a
+ *   relative seek 100 bytes further is rejected rather than overflowing. */
+TEST(gzfile_api_errors, seek_read_offset_overflow) {
+    typedef decltype(PREFIX(gztell)(NULL)) gz_offset;
+    const gz_offset max = std::numeric_limits<gz_offset>::max();
+    const uint8_t data[5] = {'h', 'e', 'l', 'l', 'o'};
+    ASSERT_TRUE(write_gzip_file("gzapi_err_seek.gz", data, sizeof(data)));
+
+    gzFile file = PREFIX(gzopen)("gzapi_err_seek.gz", "rb");
+    ASSERT_NE(file, (gzFile)NULL);
+    EXPECT_EQ(PREFIX(gzseek)(file, max - 10, SEEK_SET), max - 10);
+    EXPECT_EQ(PREFIX(gzseek)(file, 100, SEEK_CUR), -1);
     EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
     remove("gzapi_err_seek.gz");
 }
