@@ -125,6 +125,23 @@ TEST(gzfile_api_errors, open_forced_direct_write) {
     EXPECT_EQ(PREFIX(gzopen)("gzapi_err_none.gz", "wG"), (gzFile)NULL);
 }
 
+/* gzopen() with exclusive creation ("x") of a file that already exists:
+ * - the open fails, and the existing contents are left intact. */
+TEST(gzfile_api_errors, open_exclusive_existing) {
+    const uint8_t data[5] = {'h', 'e', 'l', 'l', 'o'};
+    ASSERT_TRUE(write_raw_file("gzapi_err_excl.gz", data, sizeof(data)));
+
+    EXPECT_EQ(PREFIX(gzopen)("gzapi_err_excl.gz", "wbx"), (gzFile)NULL);
+
+    gzFile file = PREFIX(gzopen)("gzapi_err_excl.gz", "rb");
+    ASSERT_NE(file, (gzFile)NULL);
+    uint8_t buf[16];
+    EXPECT_EQ(PREFIX(gzread)(file, buf, (unsigned)sizeof(buf)), 5);
+    EXPECT_EQ(memcmp(buf, data, sizeof(data)), 0);
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+    remove("gzapi_err_excl.gz");
+}
+
 /* gzdopen() with an invalid file descriptor:
  * - fd -1 is rejected without consulting the mode. */
 TEST(gzfile_api_errors, dopen_negative_fd) {
