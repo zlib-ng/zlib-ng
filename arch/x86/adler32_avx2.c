@@ -18,6 +18,34 @@
 extern uint32_t adler32_copy_sse42(uint32_t adler, uint8_t *dst, const uint8_t *src, size_t len);
 extern uint32_t adler32_ssse3(uint32_t adler, const uint8_t *src, size_t len);
 
+/* Adds the 64 bytes at src + off to the main loop's sums, and copies them to dst + off when COPY */
+Z_FORCEINLINE static void adler32_avx2_step(__m256i *vs1, __m256i *vs1_0, __m256i *vs2, __m256i *vs2_0, __m256i *vs3,
+                                            uint8_t *dst, const uint8_t *src, size_t off, const __m256i *dot2v,
+                                            const __m256i *dot2v_0, const __m256i *dot3v, const int COPY) {
+    const __m256i zero = _mm256_setzero_si256();
+    __m256i vbuf = _mm256_loadu_si256((__m256i*)(src + off));
+    __m256i vbuf_0 = _mm256_loadu_si256((__m256i*)(src + off + 32));
+
+    __m256i vs1_sad = _mm256_sad_epu8(vbuf, zero);
+    __m256i vs1_sad2 = _mm256_sad_epu8(vbuf_0, zero);
+
+    if (COPY) {
+        _mm256_storeu_si256((__m256i*)(dst + off), vbuf);
+        _mm256_storeu_si256((__m256i*)(dst + off + 32), vbuf_0);
+    }
+
+    *vs1 = _mm256_add_epi32(*vs1, vs1_sad);
+    *vs3 = _mm256_add_epi32(*vs3, *vs1_0);
+    __m256i v_short_sum2 = _mm256_maddubs_epi16(vbuf, *dot2v); // sum 32 uint8s to 16 shorts
+    __m256i v_short_sum2_0 = _mm256_maddubs_epi16(vbuf_0, *dot2v_0); // sum 32 uint8s to 16 shorts
+    __m256i vsum2 = _mm256_madd_epi16(v_short_sum2, *dot3v); // sum 16 shorts to 8 uint32s
+    __m256i vsum2_0 = _mm256_madd_epi16(v_short_sum2_0, *dot3v); // sum 16 shorts to 8 uint32s
+    *vs1 = _mm256_add_epi32(vs1_sad2, *vs1);
+    *vs2 = _mm256_add_epi32(vsum2, *vs2);
+    *vs2_0 = _mm256_add_epi32(vsum2_0, *vs2_0);
+    *vs1_0 = *vs1;
+}
+
 Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, const uint8_t *src, size_t len, const int COPY) {
     uint32_t adler0, adler1;
     adler1 = (adler >> 16) & 0xffff;
@@ -53,37 +81,39 @@ rem_peel:
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)32);
         len -= k;
 
-        while (k >= 64) {
-            __m256i vbuf = _mm256_loadu_si256((__m256i*)src);
-            __m256i vbuf_0 = _mm256_loadu_si256((__m256i*)(src + 32));
-            src += 64;
-            k -= 64;
-
-            __m256i vs1_sad = _mm256_sad_epu8(vbuf, zero);
-            __m256i vs1_sad2 = _mm256_sad_epu8(vbuf_0, zero);
-
-            if (COPY) {
-                _mm256_storeu_si256((__m256i*)dst, vbuf);
-                _mm256_storeu_si256((__m256i*)(dst + 32), vbuf_0);
-                dst += 64;
+        /* Four steps per trip, two when copying. GCC's loop header copying leaves each accumulator in
+         * two registers with a copy on every back edge, which this amortizes; the longer stride of each
+         * load also lets the hardware stride prefetcher run further ahead once the data is out of L1.
+         * Four copy steps overflow GCC's sixteen ymm registers, and its spill stores then queue behind
+         * destination stores that miss L1. */
+        if (k >= 64) {
+            const size_t trip = COPY ? 128 : 256;
+            while (k >= trip) {
+                adler32_avx2_step(&vs1, &vs1_0, &vs2, &vs2_0, &vs3, dst, src, 0, &dot2v, &dot2v_0, &dot3v, COPY);
+                adler32_avx2_step(&vs1, &vs1_0, &vs2, &vs2_0, &vs3, dst, src, 64, &dot2v, &dot2v_0, &dot3v, COPY);
+                if (!COPY) {
+                    adler32_avx2_step(&vs1, &vs1_0, &vs2, &vs2_0, &vs3, dst, src, 128, &dot2v, &dot2v_0, &dot3v, COPY);
+                    adler32_avx2_step(&vs1, &vs1_0, &vs2, &vs2_0, &vs3, dst, src, 192, &dot2v, &dot2v_0, &dot3v, COPY);
+                }
+                src += trip;
+                if (COPY)
+                    dst += trip;
+                k -= trip;
             }
 
-            vs1 = _mm256_add_epi32(vs1, vs1_sad);
-            vs3 = _mm256_add_epi32(vs3, vs1_0);
-            __m256i v_short_sum2 = _mm256_maddubs_epi16(vbuf, dot2v); // sum 32 uint8s to 16 shorts
-            __m256i v_short_sum2_0 = _mm256_maddubs_epi16(vbuf_0, dot2v_0); // sum 32 uint8s to 16 shorts
-            __m256i vsum2 = _mm256_madd_epi16(v_short_sum2, dot3v); // sum 16 shorts to 8 uint32s
-            __m256i vsum2_0 = _mm256_madd_epi16(v_short_sum2_0, dot3v); // sum 16 shorts to 8 uint32s
-            vs1 = _mm256_add_epi32(vs1_sad2, vs1);
-            vs2 = _mm256_add_epi32(vsum2, vs2);
-            vs2_0 = _mm256_add_epi32(vsum2_0, vs2_0);
-            vs1_0 = vs1;
-        }
+            while (k >= 64) {
+                adler32_avx2_step(&vs1, &vs1_0, &vs2, &vs2_0, &vs3, dst, src, 0, &dot2v, &dot2v_0, &dot3v, COPY);
+                src += 64;
+                if (COPY)
+                    dst += 64;
+                k -= 64;
+            }
 
-        vs2 = _mm256_add_epi32(vs2_0, vs2);
-        vs3 = _mm256_slli_epi32(vs3, 6);
-        vs2 = _mm256_add_epi32(vs3, vs2);
-        vs3 = _mm256_setzero_si256();
+            vs2 = _mm256_add_epi32(vs2_0, vs2);
+            vs3 = _mm256_slli_epi32(vs3, 6);
+            vs2 = _mm256_add_epi32(vs3, vs2);
+            vs3 = _mm256_setzero_si256();
+        }
 
         while (k >= 32) {
             /*
