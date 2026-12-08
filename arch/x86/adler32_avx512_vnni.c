@@ -23,8 +23,13 @@ Z_INTERNAL uint32_t adler32_avx512_vnni(uint32_t adler, const uint8_t *src, size
     adler0 = adler & 0xffff;
 
 rem_peel:
-    if (len < 32)
+    if (len < 32) {
+#ifdef __clang__
+        /* Clang 17+ omits vzeroupper here: https://github.com/llvm/llvm-project/issues/251253 */
+        _mm256_zeroupper();
+#endif
         return adler32_ssse3(adler, src, len);
+    }
 
     if (len < 64)
         return adler32_avx2(adler, src, len);
