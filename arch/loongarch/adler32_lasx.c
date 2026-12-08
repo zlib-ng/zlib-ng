@@ -60,8 +60,8 @@ rem_peel:
     const __m256i zero = __lasx_xvldi(0);
 
     while (len >= 32) {
-        vs1 = __lasx_xvinsgr2vr_w(zero, adler0, 0);
-        vs2 = __lasx_xvinsgr2vr_w(zero, adler1, 0);
+        vs1 = zero;
+        vs2 = zero;
 
         __m256i vs1_0 = vs1;
         __m256i vs3 = __lasx_xvldi(0);
@@ -69,6 +69,9 @@ rem_peel:
 
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)32);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        adler1 += (uint32_t)k * adler0;
 
         while (k >= 64) {
             __m256i vbuf = __lasx_xvld(src, 0);
@@ -130,8 +133,8 @@ rem_peel:
         vs3 = __lasx_xvslli_w(vs3, 5);
         vs2 = __lasx_xvadd_w(vs2, vs3);
 
-        adler0 = partial_hsum256(vs1) % BASE;
-        adler1 = hsum256(vs2) % BASE;
+        adler0 = (adler0 + partial_hsum256(vs1)) % BASE;
+        adler1 = (adler1 + hsum256(vs2)) % BASE;
     }
 
     adler = adler0 | (adler1 << 16);
