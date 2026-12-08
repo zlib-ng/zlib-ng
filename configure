@@ -108,6 +108,8 @@ buildaltivec=1
 buildpower8=1
 buildpower9=1
 buildneon=1
+buildsve=1
+buildsve2=1
 buildrvv=1
 buildzbc=1
 builddfltccdeflate=0
@@ -135,6 +137,8 @@ lasxflag="-mlasx"
 armv8flag=
 pmulleor3flag=
 neonflag=
+sveflag=
+sve2flag=
 neondotprodflag=
 rvvflag=
 rvvzbcflag=
@@ -202,6 +206,8 @@ case "$1" in
       echo '    [--without-armv6]           Compiles without ARMv6 SIMD instruction set' | tee -a configure.log
       echo '    [--without-armv8]           Compiles without ARMv8 CRC32 instruction set' | tee -a configure.log
       echo '    [--without-neon]            Compiles without ARM Neon SIMD instruction set' | tee -a configure.log
+      echo '    [--without-sve]             Compiles without ARM SVE instruction set' | tee -a configure.log
+      echo '    [--without-sve2]            Compiles without ARM SVE2 instruction set' | tee -a configure.log
       echo '    [--without-rvv]             Compiles without RISC-V RVV instruction set' | tee -a configure.log
       echo '    [--without-zbc]             Compiles without RISC-V ZBC instruction set' | tee -a configure.log
       echo '    [--without-altivec]         Compiles without PPC AltiVec support' | tee -a configure.log
@@ -241,6 +247,8 @@ case "$1" in
     # Provided for backward compatibility
     --without-acle) buildarmv8=0; shift ;;
     --without-neon) buildneon=0; shift ;;
+    --without-sve) buildsve=0; shift ;;
+    --without-sve2) buildsve2=0; shift ;;
     --without-armv6) buildarmv6=0; shift ;;
     --without-altivec) buildaltivec=0 ; shift ;;
     --without-rvv) buildrvv=0 ; shift ;;
@@ -1435,6 +1443,43 @@ EOF
     fi
 }
 
+check_sve_compiler_flag() {
+    sveflag="-march=armv8.2-a+sve"
+    cat > $test.c << EOF
+#include <arm_sve.h>
+int main(void) {
+    svuint16_t a = svdup_n_u16(1);
+    return svqsub_n_u16(a, 3)[0];
+}
+EOF
+    if try $CC -c $CFLAGS $sveflag $test.c; then
+        SVE_AVAILABLE=1
+        echo "Check whether $sveflag is available ... Yes." | tee -a configure.log
+    else
+        SVE_AVAILABLE=0
+        echo "Check whether $sveflag is available ... No." | tee -a configure.log
+    fi
+}
+
+check_sve2_compiler_flag() {
+    sve2flag="-march=armv8.2-a+sve2"
+    cat > $test.c << EOF
+#include <arm_sve.h>
+int main(void) {
+    svuint32_t acc = svdup_n_u32(0);
+    svuint8_t a = svdup_n_u8(1);
+    return svdot_u32(acc, a, a)[0];
+}
+EOF
+    if try $CC -c $CFLAGS $sve2flag $test.c; then
+        SVE2_AVAILABLE=1
+        echo "Check whether $sve2flag is available ... Yes." | tee -a configure.log
+    else
+        SVE2_AVAILABLE=0
+        echo "Check whether $sve2flag is available ... No." | tee -a configure.log
+    fi
+}
+
 check_neon_dotprod_compiler_flag() {
     neondotprodflag="-march=armv8.2-a+dotprod"
     cat > $test.c << EOF
@@ -2202,6 +2247,25 @@ EOF
                 fi
             fi
 
+            if test $buildsve -eq 1; then
+                check_sve_compiler_flag
+
+                if test $SVE_AVAILABLE -eq 1; then
+                    CFLAGS="${CFLAGS} -DARM_SVE"
+                    SFLAGS="${SFLAGS} -DARM_SVE"
+
+                    # SVE2 requires SVE to be enabled as well.
+                    if test $buildsve2 -eq 1; then
+                        check_sve2_compiler_flag
+
+                        if test $SVE2_AVAILABLE -eq 1; then
+                            CFLAGS="${CFLAGS} -DARM_SVE2"
+                            SFLAGS="${SFLAGS} -DARM_SVE2"
+                        fi
+                    fi
+                fi
+            fi
+
             if test $buildarmv6 -eq 1; then
                 check_armv6_intrinsics
 
@@ -2714,6 +2778,8 @@ sed < $SRCDIR/$ARCHDIR/Makefile.in "
 /^NEONFLAG *=/s#=.*#=$neonflag#
 /^NEONDOTPRODFLAG *=/s#=.*#=$neondotprodflag#
 /^ARMV6FLAG *=/s#=.*#=$armv6flag#
+/^SVEFLAG *=/s#=.*#=$sveflag#
+/^SVE2FLAG *=/s#=.*#=$sve2flag#
 /^NOLTOFLAG *=/s#=.*#=$noltoflag#
 /^S390VXFLAG *=/s#=.*#=$s390vxflag#
 /^PPCFLAGS *=/s#=.*#=$vmxflag#

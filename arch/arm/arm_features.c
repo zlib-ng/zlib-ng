@@ -374,6 +374,34 @@ static inline int arm_cpu_has_fast_pmull(void) {
     return has_fast_pmull;
 }
 
+/* SVE (FEAT_SVE, ARMv8.2-A) is detected on Linux via HWCAP: when the kernel
+ * sets HWCAP_SVE it has enabled SVE state at EL0, so the vector length can be
+ * queried safely with the SVE intrinsics. Other platforms have no SVE. */
+static int arm_has_sve(void) {
+#if defined(HAVE_SYS_AUXV_H)
+#  ifndef HWCAP_SVE
+#    define HWCAP_SVE (1 << 22)
+#  endif
+    return (getauxval(AT_HWCAP) & HWCAP_SVE) != 0;
+#else
+    return 0;
+#endif
+}
+
+/* SVE2 (FEAT_SVE2, ARMv8.2-A/ARMv9) is detected on Linux via HWCAP2: the
+ * kernel only sets HWCAP2_SVE2 when it has enabled SVE2 state at EL0, which
+ * requires SVE as well. Other platforms have no SVE2. */
+static int arm_has_sve2(void) {
+#if defined(HAVE_SYS_AUXV_H)
+#  ifndef HWCAP2_SVE2
+#    define HWCAP2_SVE2 (1 << 1)
+#  endif
+    return (getauxval(AT_HWCAP2) & HWCAP2_SVE2) != 0;
+#else
+    return 0;
+#endif
+}
+
 void Z_INTERNAL arm_check_features(struct arm_cpu_features *features) {
 #ifdef ARCH_64BIT
     features->has_simd = 0; /* never available */
@@ -387,6 +415,8 @@ void Z_INTERNAL arm_check_features(struct arm_cpu_features *features) {
     features->has_eor3 = arm_has_eor3();
     features->has_fast_pmull = features->has_pmull && arm_cpu_has_fast_pmull();
     features->has_dotprod = arm_has_dotprod();
+    features->has_sve = arm_has_sve();
+    features->has_sve2 = arm_has_sve2();
 }
 
 #endif
