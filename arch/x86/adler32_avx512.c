@@ -42,13 +42,16 @@ rem_peel:
     const __m512i zero = _mm512_setzero_si512();
 
     while (len >= 64) {
-        __m512i vs1 = _mm512_zextsi128_si512(_mm_cvtsi32_si128(adler0));
-        __m512i vs2 = _mm512_zextsi128_si512(_mm_cvtsi32_si128(adler1));
+        __m512i vs1 = zero;
+        __m512i vs2 = zero;
         vs1_0 = vs1;
         vs3 = _mm512_setzero_si512();
 
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)64);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        adler1 += (uint32_t)k * adler0;
 
         while (k >= 64) {
             /*
@@ -77,8 +80,8 @@ rem_peel:
         vs3 = _mm512_slli_epi32(vs3, 6);
         vs2 = _mm512_add_epi32(vs2, vs3);
 
-        adler0 = partial_hsum(vs1) % BASE;
-        adler1 = _mm512_reduce_add_epu32(vs2) % BASE;
+        adler0 = (adler0 + partial_hsum(vs1)) % BASE;
+        adler1 = (adler1 + _mm512_reduce_add_epu32(vs2)) % BASE;
     }
 
     adler = adler0 | (adler1 << 16);

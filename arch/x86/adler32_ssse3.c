@@ -50,8 +50,9 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
         vbuf = _mm_loadu_si128((__m128i*)buf);
         len -= 16;
         buf += 16;
-        vs1 = _mm_cvtsi32_si128(adler);
-        vs2 = _mm_cvtsi32_si128(sum2);
+        sum2 += 16 * adler;
+        vs1 = zero;
+        vs2 = zero;
         vs3 = _mm_setzero_si128();
         vs1_0 = vs1;
         goto unaligned_jmp;
@@ -69,14 +70,17 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
     }
 
     while (len >= 16) {
-        vs1 = _mm_cvtsi32_si128(adler);
-        vs2 = _mm_cvtsi32_si128(sum2);
+        vs1 = zero;
+        vs2 = zero;
         vs3 = _mm_setzero_si128();
         vs2_0 = _mm_setzero_si128();
         vs1_0 = vs1;
 
         k = ALIGN_DOWN(MIN(len, n), (size_t)16);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        sum2 += (uint32_t)k * adler;
 
         while (k >= 32) {
             /*
@@ -133,8 +137,8 @@ unaligned_jmp:
         /* We don't actually need to do a full horizontal sum, since psadbw is actually doing
          * a partial reduction sum implicitly and only summing to integers in vector positions
          * 0 and 2. This saves us some contention on the shuffle port(s) */
-        adler = partial_hsum(vs1) % BASE;
-        sum2 = hsum(vs2) % BASE;
+        adler = (adler + partial_hsum(vs1)) % BASE;
+        sum2 = (sum2 + hsum(vs2)) % BASE;
         n = NMAX;
     }
 

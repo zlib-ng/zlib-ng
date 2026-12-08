@@ -38,10 +38,13 @@ rem_peel:
     __m512i vs1, vs2_0;
 
     while (len >= 64) {
-        vs1 = _mm512_zextsi128_si512(_mm_cvtsi32_si128(adler0));
-        vs2_0 = _mm512_zextsi128_si512(_mm_cvtsi32_si128(adler1));
+        vs1 = zero;
+        vs2_0 = zero;
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)64);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        adler1 += (uint32_t)k * adler0;
         __m512i vs1_0 = vs1;
         __m512i vs3 = _mm512_setzero_si512();
 
@@ -110,8 +113,8 @@ rem_peel:
         vs2_2 = _mm512_add_epi32(vs2_2, vs2_3);
         vs2_0 = _mm512_add_epi32(vs2_0, vs2_2);
 
-        adler0 = partial_hsum(vs1) % BASE;
-        adler1 = _mm512_reduce_add_epu32(vs2_0) % BASE;
+        adler0 = (adler0 + partial_hsum(vs1)) % BASE;
+        adler1 = (adler1 + _mm512_reduce_add_epu32(vs2_0)) % BASE;
     }
 
     adler = adler0 | (adler1 << 16);
@@ -146,11 +149,14 @@ rem_peel_copy:
     __m256i vs1, vs2_0;
 
     while (len >= 32) {
-        vs1 = _mm256_zextsi128_si256(_mm_cvtsi32_si128(adler0));
-        vs2_0 = _mm256_zextsi128_si256(_mm_cvtsi32_si128(adler1));
+        vs1 = zero;
+        vs2_0 = zero;
 
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)32);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        adler1 += (uint32_t)k * adler0;
 
         __m256i vs1_0 = vs1;
         __m256i vs3 = _mm256_setzero_si256();
@@ -220,8 +226,8 @@ rem_peel_copy:
         vs2_2 = _mm256_add_epi32(vs2_2, vs2_3);
         vs2_0 = _mm256_add_epi32(vs2_0, vs2_2);
 
-        adler0 = partial_hsum256(vs1) % BASE;
-        adler1 = hsum256(vs2_0) % BASE;
+        adler0 = (adler0 + partial_hsum256(vs1)) % BASE;
+        adler1 = (adler1 + hsum256(vs2_0)) % BASE;
     }
 
     adler = adler0 | (adler1 << 16);
