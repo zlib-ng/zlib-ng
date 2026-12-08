@@ -16,9 +16,11 @@
 static Z_FORCEINLINE void msa_accum32(uint32_t *s, const unsigned char *buf, size_t len) {
     static const uint8_t tc0[16] ALIGNED_(16) = {16, 15, 14, 13, 12, 11, 10,  9,  8,  7,  6,  5,  4,  3,  2,  1};
     v16u8 t0 = (v16u8) __msa_ld_b(tc0, 0);
-    v4u32 adacc, s2acc;
-    adacc = (v4u32) __msa_insert_w(msa_zero(), 0, s[0]);
-    s2acc = (v4u32) __msa_insert_w(msa_zero(), 0, s[1]);
+    v4u32 adacc = (v4u32) msa_zero();
+    v4u32 s2acc = (v4u32) msa_zero();
+    /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+     * previous call's checksum */
+    s[1] += (uint32_t)(len * 16) * s[0];
     while (len > 0) {
         v16u8 d0 = (v16u8) __msa_ld_b(buf, 0);
         v8u16 sum2 = __msa_dotp_u_h(t0, d0);
@@ -31,8 +33,8 @@ static Z_FORCEINLINE void msa_accum32(uint32_t *s, const unsigned char *buf, siz
     }
     v2u64 adacc2 = __msa_hadd_u_d(adacc, adacc);
     v2u64 s2acc2 = __msa_hadd_u_d(s2acc, s2acc);
-    s[0] = (uint32_t) ((__msa_copy_u_d((v2i64) adacc2, 0) + __msa_copy_u_d((v2i64) adacc2, 1)) % BASE); /* Horizontal add and modulo */
-    s[1] = (uint32_t) ((__msa_copy_u_d((v2i64) s2acc2, 0) + __msa_copy_u_d((v2i64) s2acc2, 1)) % BASE); /* Horizontal add and modulo */
+    s[0] = (uint32_t) ((s[0] + __msa_copy_u_d((v2i64) adacc2, 0) + __msa_copy_u_d((v2i64) adacc2, 1)) % BASE); /* Horizontal add and modulo */
+    s[1] = (uint32_t) ((s[1] + __msa_copy_u_d((v2i64) s2acc2, 0) + __msa_copy_u_d((v2i64) s2acc2, 1)) % BASE); /* Horizontal add and modulo */
 }
 
 Z_INTERNAL uint32_t adler32_msa(uint32_t adler, const unsigned char *buf, size_t len) {
