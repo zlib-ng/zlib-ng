@@ -14,20 +14,25 @@ extern "C" {
 // Hash copy functions are used on strm->next_in buffers, we process
 // 512-32k sizes (x2 for initial fill) at a time if enough data is available.
 #define BUFSIZE (65536 + 64)
+// Byte offset of dstbuf from testdata within a 4 KB page. A load waits on any recent store whose
+// address matches in the low 12 bits, so a small offset makes the copy stall (4K aliasing).
+#define DST_OFFSET 2048
 
 class crc32_copy: public benchmark::Fixture {
 protected:
     uint32_t *testdata;
     uint8_t *dstbuf;
+    uint8_t *dstalloc;
 
 public:
     void SetUp(::benchmark::State& state) {
         testdata = (uint32_t *)zng_alloc_aligned(BUFSIZE, 64);
-        dstbuf = (uint8_t *)zng_alloc_aligned(BUFSIZE, 64);
-        if (testdata == NULL || dstbuf == NULL) {
+        dstalloc = (uint8_t *)zng_alloc_aligned(BUFSIZE + 4096, 64);
+        if (testdata == NULL || dstalloc == NULL) {
             state.SkipWithError("malloc failed");
             return;
         }
+        dstbuf = dstalloc + (((uintptr_t)testdata + DST_OFFSET - (uintptr_t)dstalloc) & 4095);
 
         for (uint32_t i = 0; i < BUFSIZE/sizeof(uint32_t); i++) {
             testdata[i] = rand();
@@ -53,7 +58,7 @@ public:
 
     void TearDown(const ::benchmark::State&) {
         zng_free_aligned(testdata);
-        zng_free_aligned(dstbuf);
+        zng_free_aligned(dstalloc);
     }
 };
 
