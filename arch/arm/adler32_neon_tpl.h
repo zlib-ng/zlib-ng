@@ -79,6 +79,9 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
 
     while (len >= 16) {
         n = MIN(len, n);
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        pair[1] += (uint32_t)ALIGN_DOWN(n, (size_t)16) * pair[0];
 
 #ifdef USE_DOTPROD
         /* Use 4 independent accumulator sets to break dependency chains
@@ -96,9 +99,6 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
         uint32x4_t s1sums_c = vdupq_n_u32(0);
         uint32x4_t s1sums_d = vdupq_n_u32(0);
 
-        adacc_a = vsetq_lane_u32(pair[0], adacc_a, 0);
-        s2acc_a = vsetq_lane_u32(pair[1], s2acc_a, 0);
-
         /* Load multiplication tables as uint8x16_t for dotprod */
         uint8x16_t t0 = vld1q_u8(taps);
         uint8x16_t t1 = vld1q_u8(taps + 16);
@@ -110,9 +110,6 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
 #else
         uint32x4_t adacc = vdupq_n_u32(0);
         uint32x4_t s2acc = vdupq_n_u32(0);
-
-        adacc = vsetq_lane_u32(pair[0], adacc, 0);
-        s2acc = vsetq_lane_u32(pair[1], s2acc, 0);
 
         uint32x4_t s3acc = vdupq_n_u32(0);
         uint32x4_t adacc_prev = adacc;
@@ -255,8 +252,8 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
 #ifdef USE_DOTPROD
         /* Dotprod computes weighted sums inline, so final reduction is simple */
         s2acc = vaddq_u32(s2acc, s3acc);
-        pair[0] = vaddvq_u32(adacc);
-        pair[1] = vaddvq_u32(s2acc);
+        pair[0] += vaddvq_u32(adacc);
+        pair[1] += vaddvq_u32(s2acc);
 #else
         uint16x8x4_t t0_t3 = vld1q_u16_x4_ex(taps, 256);
         uint16x8x4_t t4_t7 = vld1q_u16_x4_ex(taps + 32, 256);
@@ -286,8 +283,8 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
         s2acc = vaddq_u32(s2acc, s2acc_2);
 
         s2acc = vaddq_u32(s2acc, s3acc);
-        pair[0] = vaddvq_u32(adacc);
-        pair[1] = vaddvq_u32(s2acc);
+        pair[0] += vaddvq_u32(adacc);
+        pair[1] += vaddvq_u32(s2acc);
 #endif
 
         pair[0] %= BASE;
