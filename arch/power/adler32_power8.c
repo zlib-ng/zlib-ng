@@ -70,7 +70,6 @@ Z_FORCEINLINE static uint32_t adler32_impl(uint32_t adler, const uint8_t *buf, s
     const vector unsigned char v_mul = {16, 15, 14, 13, 12, 11, 10, 9, 8, 7,
          6, 5, 4, 3, 2, 1};
     const vector unsigned char vsh = vec_splat_u8(4);
-    const vector unsigned int vmask = {0xffffffff, 0x0, 0x0, 0x0};
     vector unsigned int vs1 = { 0 };
     vector unsigned int vs2 = { 0 };
     vector unsigned int vs1_save = { 0 };
@@ -78,13 +77,13 @@ Z_FORCEINLINE static uint32_t adler32_impl(uint32_t adler, const uint8_t *buf, s
     vector unsigned char vbuf;
     int n;
 
-    vs1[0] = s1;
-    vs2[0] = s2;
-
     /* Do length bigger than NMAX in blocks of NMAX size.  */
     while (len >= NMAX) {
         len -= NMAX;
         n = NMAX / 16;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        s2 += NMAX * s1;
         do {
             vbuf = vec_xl(0, (unsigned char *) buf);
             vsum1 = vec_sum4s(vbuf, v_zeros); /* sum(i=1 to 16) buf[i].  */
@@ -104,19 +103,20 @@ Z_FORCEINLINE static uint32_t adler32_impl(uint32_t adler, const uint8_t *buf, s
         vs2 = vec_add(vs1_save, vs2);
         vs2 = vec_sumsu(vs2, vsum2);
 
-        /* vs1[0] = (s1_i + sum(i=1 to 16)buf[i]) mod 65521.  */
-        vs1[0] = vs1[0] % BASE;
-        /* vs2[0] = s2_i + 16*s1_save +
+        /* s1 = (s1_i + sum(i=1 to 16)buf[i]) mod 65521.  */
+        s1 = (s1 + vs1[0]) % BASE;
+        /* s2 = s2_i + 16*s1_save +
            sum(i=1 to 16)(16-i+1)*buf[i] mod 65521.  */
-        vs2[0] = vs2[0] % BASE;
+        s2 = (s2 + vs2[0]) % BASE;
 
-        vs1 = vec_and(vs1, vmask);
-        vs2 = vec_and(vs2, vmask);
+        vs1 = v_zeros;
+        vs2 = v_zeros;
         vs1_save = v_zeros;
     }
 
     /* len is less than NMAX one modulo is needed.  */
     if (len >= 16) {
+        s2 += (uint32_t)ALIGN_DOWN(len, (size_t)16) * s1;
         while (len >= 16) {
             len -= 16;
 
@@ -140,8 +140,8 @@ Z_FORCEINLINE static uint32_t adler32_impl(uint32_t adler, const uint8_t *buf, s
         vs2 = vec_sumsu(vs2, vsum2);
     }
     /* Copy result back to s1, s2 (mod 65521).  */
-    s1 = vs1[0] % BASE;
-    s2 = vs2[0] % BASE;
+    s1 = (s1 + vs1[0]) % BASE;
+    s2 = (s2 + vs2[0]) % BASE;
 
     /* Process tail (len < 16).  */
     return adler32_copy_tail(s1, NULL, buf, len, s2, len != 0, 15, 0);
