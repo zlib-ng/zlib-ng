@@ -39,9 +39,8 @@ rempeel:
     __m256i vs1b, vs2b, vs2_0b;
 
     while (len >= 32) {
-        /* Set the bottommost bytes */
-        vs1a = _mm256_zextsi128_si256(_mm_cvtsi32_si128(adler0));
-        vs2a = _mm256_zextsi128_si256(_mm_cvtsi32_si128(adler1));
+        vs1a = zero;
+        vs2a = zero;
 
         vs1b = zero;
         vs2b = zero;
@@ -55,6 +54,9 @@ rempeel:
 
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)32);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        adler1 += (uint32_t)k * adler0;
 
         /* We might get a tad bit more ILP here if we sum to a second register in the loop */
         __m256i vbuf0, vbuf1, vbuf2, vbuf3;
@@ -128,8 +130,8 @@ rempeel:
         vs3 = _mm256_slli_epi32(vs3, 5);
         vs2a = _mm256_add_epi32(vs2a, vs3);
 
-        adler0 = partial_hsum256(vs1a) % BASE;
-        adler1 = hsum256(vs2a) % BASE;
+        adler0 = (adler0 + partial_hsum256(vs1a)) % BASE;
+        adler1 = (adler1 + hsum256(vs2a)) % BASE;
     }
 
     adler = adler0 | (adler1 << 16);

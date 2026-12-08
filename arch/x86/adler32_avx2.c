@@ -44,14 +44,17 @@ rem_peel:
     const __m256i zero = _mm256_setzero_si256();
 
     while (len >= 32) {
-        vs1 = _mm256_zextsi128_si256(_mm_cvtsi32_si128(adler0));
-        vs2 = _mm256_zextsi128_si256(_mm_cvtsi32_si128(adler1));
+        vs1 = zero;
+        vs2 = zero;
         __m256i vs1_0 = vs1;
         __m256i vs3 = _mm256_setzero_si256();
         vs2_0 = vs3;
 
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)32);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        adler1 += (uint32_t)k * adler0;
 
         while (k >= 64) {
             __m256i vbuf = _mm256_loadu_si256((__m256i*)src);
@@ -148,8 +151,8 @@ rem_peel:
           * conversion from 64 bit integer to 32 bit (needed for the inexpensive modulus with a constant).
           * This casting to 32 bit is cheap through GPRs (just register aliasing). See above for exactly
           * what the compiler is doing to avoid integer divisions. */
-         adler0 = partial_hsum256(vs1) % BASE;
-         adler1 = hsum256(vs2) % BASE;
+         adler0 = (adler0 + partial_hsum256(vs1)) % BASE;
+         adler1 = (adler1 + hsum256(vs2)) % BASE;
     }
 
     adler = adler0 | (adler1 << 16);
