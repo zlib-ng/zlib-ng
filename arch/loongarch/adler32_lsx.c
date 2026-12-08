@@ -51,9 +51,12 @@ rem_peel:
 
         k = ALIGN_DOWN(MIN(len, NMAX), (size_t)16);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        adler1 += (uint32_t)k * adler0;
 
-        vs1 = __lsx_vinsgr2vr_w(zero, adler0, 0);
-        vs2 = __lsx_vinsgr2vr_w(zero, adler1, 0);
+        vs1 = zero;
+        vs2 = zero;
 
         vs3 = __lsx_vldi(0);
         vs2_0 = __lsx_vldi(0);
@@ -124,8 +127,8 @@ rem_peel:
         vs3 = __lsx_vslli_w(vs3, 4);
         vs2 = __lsx_vadd_w(vs2, vs3);
 
-        adler0 = partial_hsum(vs1) % BASE;
-        adler1 = hsum(vs2) % BASE;
+        adler0 = (adler0 + partial_hsum(vs1)) % BASE;
+        adler1 = (adler1 + hsum(vs2)) % BASE;
     }
 
     /* If this is true, there's fewer than 16 elements remaining */
