@@ -8,7 +8,6 @@
 #ifdef PPC_VMX
 
 #include "zbuild.h"
-#include "zendian.h"
 #include "adler32_p.h"
 
 #include <altivec.h>
@@ -21,21 +20,9 @@ static void vmx_accum32(uint32_t *s, const uint8_t *buf, size_t len) {
     const vector unsigned char t1 = {48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33};
     const vector unsigned char t2 = {32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17};
     const vector unsigned char t3 = {16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1};
-    /* As silly and inefficient as it seems, creating 1 permutation vector to permute
-     * a 2 element vector from a single load + a subsequent shift is just barely faster
-     * than doing 2 indexed insertions into zero initialized vectors from unaligned memory. */
-    const vector unsigned char s0_perm = {0, 1, 2, 3, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8};
-    const vector unsigned char shift_vec = vec_sl(vec_splat_u8(8), vec_splat_u8(2));
-    vector unsigned int  adacc, s2acc;
-    vector unsigned int pair_vec = vec_ld(0, s);
-    adacc = vec_perm(pair_vec, pair_vec, s0_perm);
-#if BYTE_ORDER == LITTLE_ENDIAN
-    s2acc = vec_sro(pair_vec, shift_vec);
-#else
-    s2acc = vec_slo(pair_vec, shift_vec);
-#endif
-
     vector unsigned int zero = vmx_zero();
+    vector unsigned int adacc = zero;
+    vector unsigned int s2acc = zero;
     vector unsigned int s3acc = zero;
     vector unsigned int s3acc_0 = zero;
     vector unsigned int adacc_prev = adacc;
@@ -125,11 +112,10 @@ Z_INTERNAL uint32_t adler32_vmx(uint32_t adler, const uint8_t *buf, size_t len) 
     if (UNLIKELY(len < 16))
         return adler32_copy_tail(adler, NULL, buf, len, sum2, 1, 15, 0);
 
-    uint32_t pair[4] ALIGNED_(16);
+    uint32_t pair[2];
+    uint32_t sums[4] ALIGNED_(16);
     pair[0] = adler;
     pair[1] = sum2;
-    pair[2] = 0;
-    pair[3] = 0;
 
     // Align buffer
     size_t align_diff = MIN(ALIGN_DIFF(buf, 16), len);
@@ -145,11 +131,14 @@ Z_INTERNAL uint32_t adler32_vmx(uint32_t adler, const uint8_t *buf, size_t len) 
     while (len >= 16) {
         n = MIN(len, n);
 
-        vmx_accum32(pair, buf, n / 16);
-        pair[0] %= BASE;
-        pair[1] %= BASE;
-
         size_t k = (n / 16) * 16;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        pair[1] += (uint32_t)k * pair[0];
+        vmx_accum32(sums, buf, n / 16);
+        pair[0] = (pair[0] + sums[0]) % BASE;
+        pair[1] = (pair[1] + sums[1]) % BASE;
+
         buf += k;
         len -= k;
         n = NMAX;
