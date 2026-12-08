@@ -2261,6 +2261,9 @@ EOF
                         if test $SVE2_AVAILABLE -eq 1; then
                             CFLAGS="${CFLAGS} -DARM_SVE2"
                             SFLAGS="${SFLAGS} -DARM_SVE2"
+
+                            ARCH_STATIC_OBJS="${ARCH_STATIC_OBJS} adler32_sve.o"
+                            ARCH_SHARED_OBJS="${ARCH_SHARED_OBJS} adler32_sve.lo"
                         fi
                     fi
                 fi
