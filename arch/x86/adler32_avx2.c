@@ -41,7 +41,6 @@ rem_peel:
     const __m256i dot2v_0 = _mm256_setr_epi8(32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15,
                                              14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1);
     const __m256i dot3v = _mm256_set1_epi16(1);
-    const __m256i zero = _mm256_setzero_si256();
 
     while (len >= 32) {
         vs1 = _mm256_setzero_si256();
@@ -62,8 +61,8 @@ rem_peel:
             src += 64;
             k -= 64;
 
-            __m256i vs1_sad = _mm256_sad_epu8(vbuf, zero);
-            __m256i vs1_sad2 = _mm256_sad_epu8(vbuf_0, zero);
+            __m256i vs1_sad = _mm256_sad_epu8(vbuf, _mm256_setzero_si256());
+            __m256i vs1_sad2 = _mm256_sad_epu8(vbuf_0, _mm256_setzero_si256());
 
             if (COPY) {
                 _mm256_storeu_si256((__m256i*)dst, vbuf);
@@ -97,7 +96,7 @@ rem_peel:
             src += 32;
             k -= 32;
 
-            __m256i vs1_sad = _mm256_sad_epu8(vbuf, zero); // Sum of abs diff, resulting in 2 x int32's
+            __m256i vs1_sad = _mm256_sad_epu8(vbuf, _mm256_setzero_si256()); // Sum of abs diff, resulting in 2 x int32's
 
             if (COPY) {
                 _mm256_storeu_si256((__m256i*)dst, vbuf);
