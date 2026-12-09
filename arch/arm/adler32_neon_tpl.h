@@ -115,7 +115,6 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
         s2acc = vsetq_lane_u32(pair[1], s2acc, 0);
 
         uint32x4_t s3acc = vdupq_n_u32(0);
-        uint32x4_t adacc_prev = adacc;
 
         uint32x4_t s2acc_0 = vdupq_n_u32(0);
         uint32x4_t s2acc_1 = vdupq_n_u32(0);
@@ -184,8 +183,8 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
             hsum_fold.val[0] = vpadalq_u8(hsum.val[0], d2);
             hsum_fold.val[1] = vpadalq_u8(hsum.val[1], d3);
 
+            s3acc = vaddq_u32(s3acc, adacc);
             adacc = vpadalq_u16(adacc, hsum_fold.val[0]);
-            s3acc = vaddq_u32(s3acc, adacc_prev);
             adacc = vpadalq_u16(adacc, hsum_fold.val[1]);
 
             /* If we do straight widening additions to the 16 bit values, we don't incur
@@ -204,9 +203,6 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
             s2_7 = vaddw_high_u8(s2_7, d3);
 #endif
 
-#ifndef USE_DOTPROD
-            adacc_prev = adacc;
-#endif
             src += 64;
         }
 
@@ -217,7 +213,6 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
         uint32x4_t s2acc = vaddq_u32(vaddq_u32(s2acc_a, s2acc_b), vaddq_u32(s2acc_c, s2acc_d));
         uint32x4_t s1sums = vaddq_u32(vaddq_u32(s1sums_a, s1sums_b), vaddq_u32(s1sums_c, s1sums_d));
         uint32x4_t s3acc = vshlq_n_u32(s1sums, 6);
-        uint32x4_t adacc_prev = adacc;
 #else
         s3acc = vshlq_n_u32(s3acc, 6);
 #endif
@@ -232,7 +227,7 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
                 }
 
 #ifdef USE_DOTPROD
-                s3acc_0 = vaddq_u32(s3acc_0, adacc_prev);
+                s3acc_0 = vaddq_u32(s3acc_0, adacc);
                 adacc = vdotq_u32(adacc, d0, ones);
                 s2acc = vdotq_u32(s2acc, d0, t3);
 #else
@@ -240,11 +235,10 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
                 hsum = vpaddlq_u8(d0);
                 s2_6 = vaddw_u8(s2_6, vget_low_u8(d0));
                 s2_7 = vaddw_high_u8(s2_7, d0);
+                s3acc_0 = vaddq_u32(s3acc_0, adacc);
                 adacc = vpadalq_u16(adacc, hsum);
-                s3acc_0 = vaddq_u32(s3acc_0, adacc_prev);
 #endif
 
-                adacc_prev = adacc;
                 src += 16;
             }
 
