@@ -60,8 +60,8 @@ rem_peel:
     const __m256i zero = __lasx_xvldi(0);
 
     while (len >= 32) {
-        vs1 = zero;
-        vs2 = zero;
+        vs1 = __lasx_xvldi(0);
+        vs2 = __lasx_xvldi(0);
 
         __m256i vs1_0 = vs1;
         __m256i vs3 = __lasx_xvldi(0);

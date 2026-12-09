@@ -51,8 +51,8 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
         len -= 16;
         buf += 16;
         sum2 += 16 * adler;
-        vs1 = zero;
-        vs2 = zero;
+        vs1 = _mm_setzero_si128();
+        vs2 = _mm_setzero_si128();
         vs3 = _mm_setzero_si128();
         vs1_0 = vs1;
         goto unaligned_jmp;
@@ -70,8 +70,8 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
     }
 
     while (len >= 16) {
-        vs1 = zero;
-        vs2 = zero;
+        vs1 = _mm_setzero_si128();
+        vs2 = _mm_setzero_si128();
         vs3 = _mm_setzero_si128();
         vs2_0 = _mm_setzero_si128();
         vs1_0 = vs1;

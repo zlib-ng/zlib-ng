@@ -39,18 +39,18 @@ rempeel:
     __m256i vs1b, vs2b, vs2_0b;
 
     while (len >= 32) {
-        vs1a = zero;
-        vs2a = zero;
+        vs1a = _mm256_setzero_si256();
+        vs2a = _mm256_setzero_si256();
 
-        vs1b = zero;
-        vs2b = zero;
+        vs1b = _mm256_setzero_si256();
+        vs2b = _mm256_setzero_si256();
 
         __m256i vs1_0a = vs1a;
         __m256i vs1_0b = vs1b;
-        __m256i vs3 = zero;
-        __m256i vs3b = zero;
-        vs2_0a = zero;
-        vs2_0b = zero;
+        __m256i vs3 = _mm256_setzero_si256();
+        __m256i vs3b = _mm256_setzero_si256();
+        vs2_0a = _mm256_setzero_si256();
+        vs2_0b = _mm256_setzero_si256();
 
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)32);
         len -= k;
@@ -111,7 +111,7 @@ rempeel:
         vs1a = _mm256_add_epi32(vs1a, vs1b);
         vs1_0a = _mm256_add_epi32(vs1_0a, vs1_0b);
 
-        vs3 = zero;
+        vs3 = _mm256_setzero_si256();
 
 
         while (k >= 32) {

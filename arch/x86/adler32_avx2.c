@@ -44,8 +44,8 @@ rem_peel:
     const __m256i zero = _mm256_setzero_si256();
 
     while (len >= 32) {
-        vs1 = zero;
-        vs2 = zero;
+        vs1 = _mm256_setzero_si256();
+        vs2 = _mm256_setzero_si256();
         __m256i vs1_0 = vs1;
         __m256i vs3 = _mm256_setzero_si256();
         vs2_0 = vs3;

@@ -55,8 +55,8 @@ rem_peel:
          * previous call's checksum */
         adler1 += (uint32_t)k * adler0;
 
-        vs1 = zero;
-        vs2 = zero;
+        vs1 = __lsx_vldi(0);
+        vs2 = __lsx_vldi(0);
 
         vs3 = __lsx_vldi(0);
         vs2_0 = __lsx_vldi(0);

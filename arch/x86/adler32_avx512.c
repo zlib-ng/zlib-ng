@@ -42,8 +42,8 @@ rem_peel:
     const __m512i zero = _mm512_setzero_si512();
 
     while (len >= 64) {
-        __m512i vs1 = zero;
-        __m512i vs2 = zero;
+        __m512i vs1 = _mm512_setzero_si512();
+        __m512i vs2 = _mm512_setzero_si512();
         vs1_0 = vs1;
         vs3 = _mm512_setzero_si512();
 
