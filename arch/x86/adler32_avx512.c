@@ -39,7 +39,6 @@ rem_peel:
                                           38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55,
                                           56, 57, 58, 59, 60, 61, 62, 63, 64);
     const __m512i dot3v = _mm512_set1_epi16(1);
-    const __m512i zero = _mm512_setzero_si512();
 
     while (len >= 64) {
         __m512i vs1 = _mm512_setzero_si512();
@@ -68,7 +67,7 @@ rem_peel:
             src += 64;
             k -= 64;
 
-            __m512i vs1_sad = _mm512_sad_epu8(vbuf, zero);
+            __m512i vs1_sad = _mm512_sad_epu8(vbuf, _mm512_setzero_si512());
             __m512i v_short_sum2 = _mm512_maddubs_epi16(vbuf, dot2v);
             vs1 = _mm512_add_epi32(vs1_sad, vs1);
             vs3 = _mm512_add_epi32(vs3, vs1_0);

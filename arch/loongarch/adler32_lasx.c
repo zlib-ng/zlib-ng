@@ -57,7 +57,6 @@ rem_peel:
     const __m256i dot2v_0 = (__m256i)((v32i8){ 32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15,
                                                14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1 });
     const __m256i dot3v = __lasx_xvreplgr2vr_h(1);
-    const __m256i zero = __lasx_xvldi(0);
 
     while (len >= 32) {
         vs1 = __lasx_xvldi(0);
@@ -79,8 +78,8 @@ rem_peel:
             src += 64;
             k -= 64;
 
-            __m256i vs1_sad = lasx_sad_bu(vbuf, zero);
-            __m256i vs1_sad2 = lasx_sad_bu(vbuf_0, zero);
+            __m256i vs1_sad = lasx_sad_bu(vbuf, __lasx_xvldi(0));
+            __m256i vs1_sad2 = lasx_sad_bu(vbuf_0, __lasx_xvldi(0));
 
             if (COPY) {
                 __lasx_xvst(vbuf, dst, 0);
@@ -114,7 +113,7 @@ rem_peel:
             src += 32;
             k -= 32;
 
-            __m256i vs1_sad = lasx_sad_bu(vbuf, zero); // Sum of abs diff, resulting in 2 x int32's
+            __m256i vs1_sad = lasx_sad_bu(vbuf, __lasx_xvldi(0)); // Sum of abs diff, resulting in 2 x int32's
 
             if (COPY) {
                 __lasx_xvst(vbuf, dst, 0);
