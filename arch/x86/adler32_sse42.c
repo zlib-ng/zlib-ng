@@ -38,8 +38,8 @@ rem_peel:
          * previous call's checksum */
         adler1 += (uint32_t)k * adler0;
 
-        vs1 = zero;
-        vs2 = zero;
+        vs1 = _mm_setzero_si128();
+        vs2 = _mm_setzero_si128();
 
         vs3 = _mm_setzero_si128();
         vs2_0 = _mm_setzero_si128();

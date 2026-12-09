@@ -38,8 +38,8 @@ rem_peel:
     __m512i vs1, vs2_0;
 
     while (len >= 64) {
-        vs1 = zero;
-        vs2_0 = zero;
+        vs1 = _mm512_setzero_si512();
+        vs2_0 = _mm512_setzero_si512();
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)64);
         len -= k;
         /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
@@ -149,8 +149,8 @@ rem_peel_copy:
     __m256i vs1, vs2_0;
 
     while (len >= 32) {
-        vs1 = zero;
-        vs2_0 = zero;
+        vs1 = _mm256_setzero_si256();
+        vs2_0 = _mm256_setzero_si256();
 
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)32);
         len -= k;
