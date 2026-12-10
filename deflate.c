@@ -1150,33 +1150,34 @@ int32_t Z_EXPORT PREFIX(deflateCopy)(PREFIX3(stream) *dest, PREFIX3(stream) *sou
     deflate_state *ds;
     deflate_state *ss;
 
-    if (deflateStateCheck(source) || dest == NULL)
+    if (dest == NULL)
         return Z_STREAM_ERROR;
+    /* Leave a state the caller can safely hand to deflateEnd() on every failure
+       path below, instead of one that still belongs to the source stream. */
+    if (deflateStateCheck(source)) {
+        dest->state = NULL;
+        return Z_STREAM_ERROR;
+    }
 
     ss = source->state;
 
-    memcpy(dest, source, sizeof(PREFIX3(stream)));
-
-    deflate_allocs *alloc_bufs = alloc_deflate(dest, W_BITS(ss), ss->lit_bufsize);
-    if (alloc_bufs == NULL)
+    /* Allocate through the source, so the destination is untouched until the
+       copy is complete. */
+    deflate_allocs *alloc_bufs = alloc_deflate(source, W_BITS(ss), ss->lit_bufsize);
+    if (alloc_bufs == NULL) {
+        dest->state = NULL;
         return Z_MEM_ERROR;
+    }
 
     ds = alloc_bufs->state;
 
-    dest->state = (struct internal_state *) ds;
     memcpy(ds, ss, sizeof(deflate_state));
-    ds->strm = dest;
 
     ds->alloc_bufs = alloc_bufs;
     ds->window = alloc_bufs->window;
     ds->prev = alloc_bufs->prev;
     ds->head = alloc_bufs->head;
     ds->pending_buf = alloc_bufs->pending_buf;
-
-    if (ds->window == NULL || ds->prev == NULL || ds->head == NULL || ds->pending_buf == NULL) {
-        PREFIX(deflateEnd)(dest);
-        return Z_MEM_ERROR;
-    }
 
     memcpy(ds->window, ss->window, DEFLATE_ADJUST_WINDOW_SIZE(W_BUF_SIZE(ds->w_size) * sizeof(unsigned char)));
     memcpy(ds->prev, ss->prev, ds->w_size * sizeof(Pos));
@@ -1189,6 +1190,11 @@ int32_t Z_EXPORT PREFIX(deflateCopy)(PREFIX3(stream) *dest, PREFIX3(stream) *sou
     ds->l_desc.dyn_tree = ds->dyn_ltree;
     ds->d_desc.dyn_tree = ds->dyn_dtree;
     ds->bl_desc.dyn_tree = ds->bl_tree;
+
+    /* The copy is complete, so hand it to the destination. */
+    memcpy(dest, source, sizeof(PREFIX3(stream)));
+    dest->state = (struct internal_state *) ds;
+    ds->strm = dest;
 
     return Z_OK;
 }

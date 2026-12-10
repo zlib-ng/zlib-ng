@@ -1412,22 +1412,27 @@ int32_t Z_EXPORT PREFIX(inflateCopy)(PREFIX3(stream) *dest, PREFIX3(stream) *sou
     struct inflate_state *copy;
 
     /* check input */
-    if (inflateStateCheck(source) || dest == NULL)
+    if (dest == NULL)
         return Z_STREAM_ERROR;
+    /* Leave a state the caller can safely hand to inflateEnd() on every failure
+       path below, instead of one that still belongs to the source stream. */
+    if (inflateStateCheck(source)) {
+        dest->state = NULL;
+        return Z_STREAM_ERROR;
+    }
     state = (struct inflate_state *)source->state;
 
-    /* copy stream */
-    memcpy(dest, source, sizeof(PREFIX3(stream)));
-
-    /* allocate space */
-    inflate_allocs *alloc_bufs = alloc_inflate(dest);
-    if (alloc_bufs == NULL)
+    /* allocate space through the source, so the destination is untouched until
+       the copy is complete */
+    inflate_allocs *alloc_bufs = alloc_inflate(source);
+    if (alloc_bufs == NULL) {
+        dest->state = NULL;
         return Z_MEM_ERROR;
+    }
     copy = alloc_bufs->state;
 
     /* copy state */
     memcpy(copy, state, sizeof(struct inflate_state));
-    copy->strm = dest;
     if (state->lencode >= state->codes && state->lencode <= state->codes + ENOUGH - 1) {
         copy->lencode = copy->codes + (state->lencode - state->codes);
         copy->distcode = copy->codes + (state->distcode - state->codes);
@@ -1439,7 +1444,10 @@ int32_t Z_EXPORT PREFIX(inflateCopy)(PREFIX3(stream) *dest, PREFIX3(stream) *sou
     /* window */
     memcpy(copy->window, state->window, INFLATE_ADJUST_WINDOW_SIZE((size_t)state->wsize));
 
+    /* the copy is complete, so hand it to the destination */
+    memcpy(dest, source, sizeof(PREFIX3(stream)));
     dest->state = (struct internal_state *)copy;
+    copy->strm = dest;
     return Z_OK;
 }
 
