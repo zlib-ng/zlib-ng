@@ -849,6 +849,7 @@ jobs:
           git
           mingw-w64-i686-toolchain
           mingw-w64-i686-cmake
+          mingw-w64-i686-ninja
 
     - name: Setup MinGW64 (UCRT64)
       if: runner.os == 'Windows' && contains(matrix.name, 'GCC MinGW64')
