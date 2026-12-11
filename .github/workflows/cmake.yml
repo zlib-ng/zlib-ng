@@ -675,6 +675,7 @@ jobs:
           git
           mingw-w64-i686-toolchain
           mingw-w64-i686-cmake
+          mingw-w64-i686-ninja
 
     - name: Add ubuntu mirrors
       if: runner.os == 'Linux' && !contains(matrix.os, 'z15')
