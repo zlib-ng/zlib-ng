@@ -14,6 +14,33 @@
 
 #include <immintrin.h>
 
+/* Adds the 32 bytes at buf + off to the main loop's sums */
+Z_FORCEINLINE static void adler32_ssse3_step(__m128i *vs1, __m128i *vs1_0, __m128i *vs2, __m128i *vs2_0, __m128i *vs3,
+                                             const uint8_t *buf, size_t off, const __m128i *dot2v,
+                                             const __m128i *dot2v_0, const __m128i *dot3v) {
+    const __m128i zero = _mm_setzero_si128();
+    __m128i vbuf = _mm_load_si128((__m128i*)(buf + off));
+    __m128i vbuf_0 = _mm_load_si128((__m128i*)(buf + off + 16));
+
+    /*
+       vs1 = adler + sum(c[i])
+       vs2 = sum2 + 16 vs1 + sum( (16-i+1) c[i] )
+    */
+    __m128i v_sad_sum1 = _mm_sad_epu8(vbuf, zero);
+    __m128i v_sad_sum2 = _mm_sad_epu8(vbuf_0, zero);
+    *vs1 = _mm_add_epi32(v_sad_sum1, *vs1);
+    *vs3 = _mm_add_epi32(*vs1_0, *vs3);
+
+    *vs1 = _mm_add_epi32(v_sad_sum2, *vs1);
+    __m128i v_short_sum2 = _mm_maddubs_epi16(vbuf, *dot2v);
+    __m128i vsum2 = _mm_madd_epi16(v_short_sum2, *dot3v);
+    __m128i v_short_sum2_0 = _mm_maddubs_epi16(vbuf_0, *dot2v_0);
+    *vs2 = _mm_add_epi32(vsum2, *vs2);
+    __m128i vsum2_0 = _mm_madd_epi16(v_short_sum2_0, *dot3v);
+    *vs2_0 = _mm_add_epi32(vsum2_0, *vs2_0);
+    *vs1_0 = *vs1;
+}
+
 Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len) {
     /* split Adler-32 into component sums */
     uint32_t sum2 = (adler >> 16) & 0xffff;
@@ -32,8 +59,7 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
     const __m128i dot3v = _mm_set1_epi16(1);
     const __m128i zero = _mm_setzero_si128();
 
-    __m128i vbuf, vs1_0, vs3, vs1, vs2, vs2_0, v_sad_sum1, v_short_sum2, v_short_sum2_0,
-            vbuf_0, v_sad_sum2, vsum2, vsum2_0;
+    __m128i vbuf, vs1_0, vs3, vs1, vs2, vs2_0, v_sad_sum1, v_short_sum2, vsum2;
 
     /* If our buffer is unaligned (likely), make the determination whether
      * or not there's enough of a buffer to consume to make the scalar, aligning
@@ -78,29 +104,22 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
         k = ALIGN_DOWN(MIN(len, n), (size_t)16);
         len -= k;
 
+        /* Four steps per trip. GCC's loop header copying leaves accumulators in two registers with a copy on
+         * every back edge, which this amortizes. GCC spills at four steps, but with no stores in the loop the
+         * spills cost less than the copies they replace. */
+        while (k >= 128) {
+            adler32_ssse3_step(&vs1, &vs1_0, &vs2, &vs2_0, &vs3, buf, 0, &dot2v, &dot2v_0, &dot3v);
+            adler32_ssse3_step(&vs1, &vs1_0, &vs2, &vs2_0, &vs3, buf, 32, &dot2v, &dot2v_0, &dot3v);
+            adler32_ssse3_step(&vs1, &vs1_0, &vs2, &vs2_0, &vs3, buf, 64, &dot2v, &dot2v_0, &dot3v);
+            adler32_ssse3_step(&vs1, &vs1_0, &vs2, &vs2_0, &vs3, buf, 96, &dot2v, &dot2v_0, &dot3v);
+            buf += 128;
+            k -= 128;
+        }
+
         while (k >= 32) {
-            /*
-               vs1 = adler + sum(c[i])
-               vs2 = sum2 + 16 vs1 + sum( (16-i+1) c[i] )
-            */
-            vbuf = _mm_load_si128((__m128i*)buf);
-            vbuf_0 = _mm_load_si128((__m128i*)(buf + 16));
+            adler32_ssse3_step(&vs1, &vs1_0, &vs2, &vs2_0, &vs3, buf, 0, &dot2v, &dot2v_0, &dot3v);
             buf += 32;
             k -= 32;
-
-            v_sad_sum1 = _mm_sad_epu8(vbuf, zero);
-            v_sad_sum2 = _mm_sad_epu8(vbuf_0, zero);
-            vs1 = _mm_add_epi32(v_sad_sum1, vs1);
-            vs3 = _mm_add_epi32(vs1_0, vs3);
-
-            vs1 = _mm_add_epi32(v_sad_sum2, vs1);
-            v_short_sum2 = _mm_maddubs_epi16(vbuf, dot2v);
-            vsum2 = _mm_madd_epi16(v_short_sum2, dot3v);
-            v_short_sum2_0 = _mm_maddubs_epi16(vbuf_0, dot2v_0);
-            vs2 = _mm_add_epi32(vsum2, vs2);
-            vsum2_0 = _mm_madd_epi16(v_short_sum2_0, dot3v);
-            vs2_0 = _mm_add_epi32(vsum2_0, vs2_0);
-            vs1_0 = vs1;
         }
 
         vs2 = _mm_add_epi32(vs2_0, vs2);
