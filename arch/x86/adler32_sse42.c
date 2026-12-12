@@ -26,7 +26,6 @@ rem_peel:
     __m128i vbuf, vbuf_0;
     __m128i vs1_0, vs3, vs1, vs2, vs2_0, v_sad_sum1, v_short_sum2, v_short_sum2_0,
             v_sad_sum2, vsum2, vsum2_0;
-    __m128i zero = _mm_setzero_si128();
     const __m128i dot2v = _mm_setr_epi8(32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17);
     const __m128i dot2v_0 = _mm_setr_epi8(16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1);
     const __m128i dot3v = _mm_set1_epi16(1);
@@ -34,9 +33,12 @@ rem_peel:
     while (len >= 16) {
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)16);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        adler1 += (uint32_t)k * adler0;
 
-        vs1 = _mm_cvtsi32_si128(adler0);
-        vs2 = _mm_cvtsi32_si128(adler1);
+        vs1 = _mm_setzero_si128();
+        vs2 = _mm_setzero_si128();
 
         vs3 = _mm_setzero_si128();
         vs2_0 = _mm_setzero_si128();
@@ -52,8 +54,8 @@ rem_peel:
             src += 32;
             k -= 32;
 
-            v_sad_sum1 = _mm_sad_epu8(vbuf, zero);
-            v_sad_sum2 = _mm_sad_epu8(vbuf_0, zero);
+            v_sad_sum1 = _mm_sad_epu8(vbuf, _mm_setzero_si128());
+            v_sad_sum2 = _mm_sad_epu8(vbuf_0, _mm_setzero_si128());
             _mm_storeu_si128((__m128i*)dst, vbuf);
             _mm_storeu_si128((__m128i*)(dst + 16), vbuf_0);
             dst += 32;
@@ -86,7 +88,7 @@ rem_peel:
             src += 16;
             k -= 16;
 
-            v_sad_sum1 = _mm_sad_epu8(vbuf, zero);
+            v_sad_sum1 = _mm_sad_epu8(vbuf, _mm_setzero_si128());
             v_short_sum2 = _mm_maddubs_epi16(vbuf, dot2v_0);
 
             vs1 = _mm_add_epi32(v_sad_sum1, vs1);
@@ -102,8 +104,8 @@ rem_peel:
         vs3 = _mm_slli_epi32(vs3, 4);
         vs2 = _mm_add_epi32(vs2, vs3);
 
-        adler0 = partial_hsum(vs1) % BASE;
-        adler1 = hsum(vs2) % BASE;
+        adler0 = (adler0 + partial_hsum(vs1)) % BASE;
+        adler1 = (adler1 + hsum(vs2)) % BASE;
     }
 
     /* If this is true, there's fewer than 16 elements remaining */

@@ -30,7 +30,6 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
     const __m128i dot2v = _mm_setr_epi8(32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17);
     const __m128i dot2v_0 = _mm_setr_epi8(16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1);
     const __m128i dot3v = _mm_set1_epi16(1);
-    const __m128i zero = _mm_setzero_si128();
 
     __m128i vbuf, vs1_0, vs3, vs1, vs2, vs2_0, v_sad_sum1, v_short_sum2, v_short_sum2_0,
             vbuf_0, v_sad_sum2, vsum2, vsum2_0;
@@ -50,8 +49,9 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
         vbuf = _mm_loadu_si128((__m128i*)buf);
         len -= 16;
         buf += 16;
-        vs1 = _mm_cvtsi32_si128(adler);
-        vs2 = _mm_cvtsi32_si128(sum2);
+        sum2 += 16 * adler;
+        vs1 = _mm_setzero_si128();
+        vs2 = _mm_setzero_si128();
         vs3 = _mm_setzero_si128();
         vs1_0 = vs1;
         goto unaligned_jmp;
@@ -69,14 +69,17 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
     }
 
     while (len >= 16) {
-        vs1 = _mm_cvtsi32_si128(adler);
-        vs2 = _mm_cvtsi32_si128(sum2);
+        vs1 = _mm_setzero_si128();
+        vs2 = _mm_setzero_si128();
         vs3 = _mm_setzero_si128();
         vs2_0 = _mm_setzero_si128();
         vs1_0 = vs1;
 
         k = ALIGN_DOWN(MIN(len, n), (size_t)16);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        sum2 += (uint32_t)k * adler;
 
         while (k >= 32) {
             /*
@@ -88,8 +91,8 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
             buf += 32;
             k -= 32;
 
-            v_sad_sum1 = _mm_sad_epu8(vbuf, zero);
-            v_sad_sum2 = _mm_sad_epu8(vbuf_0, zero);
+            v_sad_sum1 = _mm_sad_epu8(vbuf, _mm_setzero_si128());
+            v_sad_sum2 = _mm_sad_epu8(vbuf_0, _mm_setzero_si128());
             vs1 = _mm_add_epi32(v_sad_sum1, vs1);
             vs3 = _mm_add_epi32(vs1_0, vs3);
 
@@ -118,7 +121,7 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
             k -= 16;
 
 unaligned_jmp:
-            v_sad_sum1 = _mm_sad_epu8(vbuf, zero);
+            v_sad_sum1 = _mm_sad_epu8(vbuf, _mm_setzero_si128());
             vs1 = _mm_add_epi32(v_sad_sum1, vs1);
             vs3 = _mm_add_epi32(vs1_0, vs3);
             v_short_sum2 = _mm_maddubs_epi16(vbuf, dot2v_0);
@@ -133,8 +136,8 @@ unaligned_jmp:
         /* We don't actually need to do a full horizontal sum, since psadbw is actually doing
          * a partial reduction sum implicitly and only summing to integers in vector positions
          * 0 and 2. This saves us some contention on the shuffle port(s) */
-        adler = partial_hsum(vs1) % BASE;
-        sum2 = hsum(vs2) % BASE;
+        adler = (adler + partial_hsum(vs1)) % BASE;
+        sum2 = (sum2 + hsum(vs2)) % BASE;
         n = NMAX;
     }
 

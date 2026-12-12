@@ -57,11 +57,10 @@ rem_peel:
     const __m256i dot2v_0 = (__m256i)((v32i8){ 32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15,
                                                14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1 });
     const __m256i dot3v = __lasx_xvreplgr2vr_h(1);
-    const __m256i zero = __lasx_xvldi(0);
 
     while (len >= 32) {
-        vs1 = __lasx_xvinsgr2vr_w(zero, adler0, 0);
-        vs2 = __lasx_xvinsgr2vr_w(zero, adler1, 0);
+        vs1 = __lasx_xvldi(0);
+        vs2 = __lasx_xvldi(0);
 
         __m256i vs1_0 = vs1;
         __m256i vs3 = __lasx_xvldi(0);
@@ -69,6 +68,9 @@ rem_peel:
 
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)32);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        adler1 += (uint32_t)k * adler0;
 
         while (k >= 64) {
             __m256i vbuf = __lasx_xvld(src, 0);
@@ -76,8 +78,8 @@ rem_peel:
             src += 64;
             k -= 64;
 
-            __m256i vs1_sad = lasx_sad_bu(vbuf, zero);
-            __m256i vs1_sad2 = lasx_sad_bu(vbuf_0, zero);
+            __m256i vs1_sad = lasx_sad_bu(vbuf, __lasx_xvldi(0));
+            __m256i vs1_sad2 = lasx_sad_bu(vbuf_0, __lasx_xvldi(0));
 
             if (COPY) {
                 __lasx_xvst(vbuf, dst, 0);
@@ -111,7 +113,7 @@ rem_peel:
             src += 32;
             k -= 32;
 
-            __m256i vs1_sad = lasx_sad_bu(vbuf, zero); // Sum of abs diff, resulting in 2 x int32's
+            __m256i vs1_sad = lasx_sad_bu(vbuf, __lasx_xvldi(0)); // Sum of abs diff, resulting in 2 x int32's
 
             if (COPY) {
                 __lasx_xvst(vbuf, dst, 0);
@@ -130,8 +132,8 @@ rem_peel:
         vs3 = __lasx_xvslli_w(vs3, 5);
         vs2 = __lasx_xvadd_w(vs2, vs3);
 
-        adler0 = partial_hsum256(vs1) % BASE;
-        adler1 = hsum256(vs2) % BASE;
+        adler0 = (adler0 + partial_hsum256(vs1)) % BASE;
+        adler1 = (adler1 + hsum256(vs2)) % BASE;
     }
 
     adler = adler0 | (adler1 << 16);

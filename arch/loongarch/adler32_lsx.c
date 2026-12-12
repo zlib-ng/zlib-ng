@@ -41,7 +41,6 @@ rem_peel:
     __m128i vbuf, vbuf_0;
     __m128i vs1_0, vs3, vs1, vs2, vs2_0, v_sad_sum1, v_short_sum2, v_short_sum2_0,
             v_sad_sum2, vsum2, vsum2_0;
-    __m128i zero = __lsx_vldi(0);
     const __m128i dot2v = (__m128i)((v16i8){ 32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17 });
     const __m128i dot2v_0 = (__m128i)((v16i8){ 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1 });
     const __m128i dot3v = __lsx_vreplgr2vr_h(1);
@@ -51,9 +50,12 @@ rem_peel:
 
         k = ALIGN_DOWN(MIN(len, NMAX), (size_t)16);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        adler1 += (uint32_t)k * adler0;
 
-        vs1 = __lsx_vinsgr2vr_w(zero, adler0, 0);
-        vs2 = __lsx_vinsgr2vr_w(zero, adler1, 0);
+        vs1 = __lsx_vldi(0);
+        vs2 = __lsx_vldi(0);
 
         vs3 = __lsx_vldi(0);
         vs2_0 = __lsx_vldi(0);
@@ -69,8 +71,8 @@ rem_peel:
             src += 32;
             k -= 32;
 
-            v_sad_sum1 = lsx_sad_bu(vbuf, zero);
-            v_sad_sum2 = lsx_sad_bu(vbuf_0, zero);
+            v_sad_sum1 = lsx_sad_bu(vbuf, __lsx_vldi(0));
+            v_sad_sum2 = lsx_sad_bu(vbuf_0, __lsx_vldi(0));
 
             if (COPY) {
                 __lsx_vst(vbuf, dst, 0);
@@ -106,7 +108,7 @@ rem_peel:
             src += 16;
             k -= 16;
 
-            v_sad_sum1 = lsx_sad_bu(vbuf, zero);
+            v_sad_sum1 = lsx_sad_bu(vbuf, __lsx_vldi(0));
             v_short_sum2 = __lsx_vsadd_h(__lsx_vmulwev_h_bu_b(vbuf, dot2v_0), __lsx_vmulwod_h_bu_b(vbuf, dot2v_0));
 
             vs1 = __lsx_vadd_w(v_sad_sum1, vs1);
@@ -124,8 +126,8 @@ rem_peel:
         vs3 = __lsx_vslli_w(vs3, 4);
         vs2 = __lsx_vadd_w(vs2, vs3);
 
-        adler0 = partial_hsum(vs1) % BASE;
-        adler1 = hsum(vs2) % BASE;
+        adler0 = (adler0 + partial_hsum(vs1)) % BASE;
+        adler1 = (adler1 + hsum(vs2)) % BASE;
     }
 
     /* If this is true, there's fewer than 16 elements remaining */
