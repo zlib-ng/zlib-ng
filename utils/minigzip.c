@@ -234,6 +234,10 @@ static void file_uncompress(char *file, int keep) {
     gzFile in;
     size_t len;
 
+    if (is_symlink(file)) {
+        fprintf(stderr, "%s: %s is a symbolic link -- ignored\n", prog, file);
+        exit(1);
+    }
     if (sanitize_path(file, infile) == NULL) {
         // File name isn't valid, check if it ends with GZ_SUFFIX. If not, append and try again.
         len = strlen(file);
@@ -256,9 +260,6 @@ static void file_uncompress(char *file, int keep) {
             fprintf(stderr, "%s: invalid path %s\n", prog, file);
             exit(1);
         }
-    } else if (is_symlink(file)) {
-        fprintf(stderr, "%s: %s is a symbolic link -- ignored\n", prog, file);
-        exit(1);
     }
 
     len = strlen(infile);

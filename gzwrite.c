@@ -545,12 +545,15 @@ z_int32_t Z_EXPORT PREFIX(gzsetparams)(gzFile file, z_int32_t level, z_int32_t s
     if (state->skip && gz_zero(state) == -1)
         return state->err;
 
-    /* change compression parameters for subsequent input -- if the last gzip
-       member was finished, gz_comp() applies them after its deflateReset() */
-    if (state->size && !state->reset) {
+    /* change compression parameters for subsequent input */
+    if (state->size) {
         /* flush previous input with previous parameters before changing */
         if (strm->avail_in && gz_comp(state, Z_BLOCK) == -1)
             return state->err;
+    }
+    /* if the last gzip member was finished and nothing new is buffered, the
+       reset is still pending: gz_comp() applies the parameters after it */
+    if (state->size && !state->reset) {
         do {
             ret = PREFIX(deflateParams)(strm, level, strategy);
             /* A hook may require a stronger flush that needs more output
