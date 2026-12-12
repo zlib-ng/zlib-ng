@@ -31,6 +31,24 @@
 
 #include "util_shared.h"
 
+#ifndef _WIN32
+#  include <sys/stat.h>
+#endif
+
+/* ===========================================================================
+ * Refuse symbolic links, like gzip: the paths below are resolved with
+ * realpath(), so the link target would be replaced and removed.
+ */
+static int is_symlink(const char *path) {
+#ifndef _WIN32
+    struct stat st;
+    return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
+#else
+    (void)path;
+    return 0;
+#endif
+}
+
 #if defined(_MSC_VER) && _MSC_VER < 1900
 #  define snprintf _snprintf
 #endif
@@ -156,7 +174,7 @@ static void gz_uncompress(gzFile in, FILE *out) {
         }
     }
     free(buf);
-    if (fclose(out)) error("failed fclose");
+    if (out == stdout ? fflush(out) : fclose(out)) error("failed fclose");
 
     if (PREFIX(gzclose)(in) != Z_OK) error("failed gzclose");
 }
@@ -172,6 +190,10 @@ static void file_compress(char *file, char *mode, int keep) {
     gzFile out;
 
     char infile[MAXPATHLEN + 1];
+    if (is_symlink(file)) {
+        fprintf(stderr, "%s: %s is a symbolic link -- ignored\n", prog, file);
+        exit(1);
+    }
     if (sanitize_path(file, infile) == NULL) {
         fprintf(stderr, "%s: invalid path %s\n", prog, file);
         exit(1);
@@ -226,10 +248,17 @@ static void file_uncompress(char *file, int keep) {
         char buf[MAXPATHLEN + 1];
         snprintf(buf, sizeof(buf), "%s", file);
         snprintf(buf + len, sizeof(buf) - len, "%s", GZ_SUFFIX);
+        if (is_symlink(buf)) {
+            fprintf(stderr, "%s: %s is a symbolic link -- ignored\n", prog, buf);
+            exit(1);
+        }
         if (sanitize_path(buf, infile) == NULL) {
             fprintf(stderr, "%s: invalid path %s\n", prog, file);
             exit(1);
         }
+    } else if (is_symlink(file)) {
+        fprintf(stderr, "%s: %s is a symbolic link -- ignored\n", prog, file);
+        exit(1);
     }
 
     len = strlen(infile);
@@ -245,6 +274,10 @@ static void file_uncompress(char *file, int keep) {
         snprintf(outfile, sizeof(outfile), "%s", infile);
         snprintf(buf, sizeof(buf), "%s", infile);
         snprintf(buf + len, sizeof(buf) - len, "%s", GZ_SUFFIX);
+        if (is_symlink(buf)) {
+            fprintf(stderr, "%s: %s is a symbolic link -- ignored\n", prog, buf);
+            exit(1);
+        }
         if (sanitize_path(buf, infile) == NULL) {
             fprintf(stderr, "%s: invalid path %s\n", prog, file);
             exit(1);
@@ -381,7 +414,8 @@ int main(int argc, char *argv[]) {
                     if (in == NULL) {
                         perror(input_file);
                     } else {
-                        file = PREFIX(gzdopen)(fileno(stdout), outmode);
+                        /* gzclose() closes the descriptor, so give each file its own */
+                        file = PREFIX(gzdopen)(dup(fileno(stdout)), outmode);
                         if (file == NULL) error("can't gzdopen stdout");
 
                         gz_compress(in, file);

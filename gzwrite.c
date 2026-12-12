@@ -92,6 +92,8 @@ static int gz_comp(gz_state *state, int flush) {
             return 0;
         PREFIX(deflateReset)(strm);
         state->reset = 0;
+        /* apply parameters that gzsetparams() recorded while the reset was pending */
+        (void)PREFIX(deflateParams)(strm, state->level, state->strategy);
     }
 
     /* run deflate() on provided input until it produces no more output */
@@ -543,8 +545,9 @@ z_int32_t Z_EXPORT PREFIX(gzsetparams)(gzFile file, z_int32_t level, z_int32_t s
     if (state->skip && gz_zero(state) == -1)
         return state->err;
 
-    /* change compression parameters for subsequent input */
-    if (state->size) {
+    /* change compression parameters for subsequent input -- if the last gzip
+       member was finished, gz_comp() applies them after its deflateReset() */
+    if (state->size && !state->reset) {
         /* flush previous input with previous parameters before changing */
         if (strm->avail_in && gz_comp(state, Z_BLOCK) == -1)
             return state->err;
