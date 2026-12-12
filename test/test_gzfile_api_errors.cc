@@ -872,6 +872,35 @@ TEST(gzfile_api_errors, direct_pending_seek) {
     remove("gzapi_err_direct_plain.gz");
 }
 
+/* gzopen() with "G" followed by gzrewind():
+ * - "G" turns transparent reading off, so a file with no gzip header has to
+ *   stay an error for the life of the descriptor;
+ * - gzdirect() looks at the file without consuming the stream, so the
+ *   descriptor is still error free and gzrewind() is allowed;
+ * - the rewind goes back to looking for a header, and the read after it is
+ *   rejected with "incorrect header check" rather than returning the five
+ *   plain bytes. */
+TEST(gzfile_api_errors, direct_gzip_only_after_rewind) {
+    const uint8_t data[5] = {'h', 'e', 'l', 'l', 'o'};
+    ASSERT_TRUE(write_raw_file("gzapi_err_direct_g.gz", data, sizeof(data)));
+
+    gzFile file = PREFIX(gzopen)("gzapi_err_direct_g.gz", "rbG");
+    ASSERT_NE(file, (gzFile)NULL);
+    EXPECT_EQ(PREFIX(gzdirect)(file), 0);
+    ASSERT_EQ(PREFIX(gzrewind)(file), 0);
+
+    uint8_t buf[16];
+    EXPECT_EQ(PREFIX(gzread)(file, buf, (unsigned)sizeof(buf)), -1);
+    EXPECT_EQ(PREFIX(gzdirect)(file), 0);
+    int errnum = Z_OK;
+    const char *msg = PREFIX(gzerror)(file, &errnum);
+    EXPECT_EQ(errnum, Z_DATA_ERROR);
+    ASSERT_NE(msg, (const char *)NULL);
+    EXPECT_NE(strstr(msg, "incorrect header check"), (char *)NULL);
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+    remove("gzapi_err_direct_g.gz");
+}
+
 /* ========================================================================== */
 /* gzwrite / gzfwrite                                                         */
 /* ========================================================================== */
