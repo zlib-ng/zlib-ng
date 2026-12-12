@@ -32,7 +32,6 @@ void slide_hash_head_sse2(deflate_state *s);
 #  ifdef CRC32_CHORBA_SSE_FALLBACK
     uint32_t crc32_chorba_sse2(uint32_t crc, const uint8_t *buf, size_t len);
     uint32_t crc32_copy_chorba_sse2(uint32_t crc, uint8_t *dst, const uint8_t *src, size_t len);
-    uint32_t chorba_small_nondestructive_sse2(uint32_t crc, const uint8_t *buf, size_t len);
 #  endif
 #endif
 
@@ -52,13 +51,6 @@ void inflate_fast_safe_ssse3(PREFIX3(stream) *strm, uint32_t start);
 
 #ifndef X86_SSSE3_NATIVE
 #  define ADLER32_FALLBACK
-#endif
-
-#if defined(X86_SSE41)
-#  ifdef CRC32_CHORBA_SSE_FALLBACK
-    uint32_t crc32_chorba_sse41(uint32_t crc, const uint8_t *buf, size_t len);
-    uint32_t crc32_copy_chorba_sse41(uint32_t crc, uint8_t *dst, const uint8_t *src, size_t len);
-#  endif
 #endif
 
 #ifdef X86_SSE42
@@ -152,15 +144,6 @@ uint32_t crc32_copy_vpclmulqdq_avx512(uint32_t crc, uint8_t *dst, const uint8_t 
 #    define native_inflate_fast inflate_fast_ssse3
 #    undef native_inflate_fast_safe
 #    define native_inflate_fast_safe inflate_fast_safe_ssse3
-#  endif
-// X86 - SSE4.1
-#  if defined(X86_SSE41_NATIVE)
-#    ifdef CRC32_CHORBA_SSE_FALLBACK
-#      undef native_crc32
-#      define native_crc32 crc32_chorba_sse41
-#      undef native_crc32_copy
-#      define native_crc32_copy crc32_copy_chorba_sse41
-#    endif
 #  endif
 // X86 - SSE4.2
 #  ifdef X86_SSE42_NATIVE
