@@ -326,6 +326,20 @@ TEST(gzfile_api_errors, seek_write_backward) {
     remove("gzapi_err_seek.gz");
 }
 
+/* gzseek() rejected for landing before the start of a write stream:
+ * - the 100 byte zero fill requested by the first seek is still pending after
+ *   the rejected seek, so gztell() keeps reporting 100. */
+TEST(gzfile_api_errors, seek_write_rejected_keeps_position) {
+    gzFile file = PREFIX(gzopen)("gzapi_err_seek.gz", "wb");
+    ASSERT_NE(file, (gzFile)NULL);
+    EXPECT_EQ(PREFIX(gzseek)(file, 100, SEEK_SET), 100);
+    EXPECT_EQ(PREFIX(gztell)(file), 100);
+    EXPECT_EQ(PREFIX(gzseek)(file, -101, SEEK_CUR), -1);
+    EXPECT_EQ(PREFIX(gztell)(file), 100);
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+    remove("gzapi_err_seek.gz");
+}
+
 /* gzseek() past the end of a read stream, run by gzungetc(-1):
  * - the skip stops at the end of the 10 bytes, so gztell() reports 10 rather
  *   than the requested 100, and gzeof() is set, for gzip and plain files. */
