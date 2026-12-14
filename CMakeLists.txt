@@ -1505,6 +1505,19 @@ if(NOT DEFINED BUILD_SHARED_LIBS OR BUILD_SHARED_LIBS)
         set_target_properties(zlib-ng PROPERTIES VERSION ${ZLIB_FULL_VERSION})
     endif()
 
+    # fil-c adds pizlonated_ prefix to all exported symbols
+    check_c_source_compiles("
+        #ifndef __PIZLONATOR_WAS_HERE__
+        #error Not Fil-C
+        #endif
+        int main(void) { return 0; }
+    " COMPILER_IS_FILC)
+
+    if(COMPILER_IS_FILC)
+        set(ZLIB_OLD_PREFIX "${ZLIB_SYMBOL_PREFIX}")
+        set(ZLIB_SYMBOL_PREFIX "pizlonated_${ZLIB_OLD_PREFIX}")
+    endif()
+
     if(UNIX)
         if(HAVE_NO_INTERPOSITION)
             set_target_properties(zlib-ng PROPERTIES COMPILE_FLAGS "-fno-semantic-interposition")
@@ -1542,6 +1555,11 @@ if(NOT DEFINED BUILD_SHARED_LIBS OR BUILD_SHARED_LIBS)
         else()
             set_target_properties(zlib-ng PROPERTIES SUFFIX "2.dll")
         endif()
+    endif()
+
+    # Restore original symbol prefix
+    if(COMPILER_IS_FILC)
+        set(ZLIB_SYMBOL_PREFIX "${ZLIB_OLD_PREFIX}")
     endif()
 endif()
 

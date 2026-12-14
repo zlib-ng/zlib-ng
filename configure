@@ -156,6 +156,7 @@ reducedmem=0
 gcc=0
 clang=0
 nvc=0
+filc=0
 warn=0
 debug=0
 visibility=1
@@ -811,6 +812,19 @@ else
   echo "Checking for -Werror=unused-command-line-argument... No." | tee -a configure.log
 fi
 
+# check for fil-c, it adds pizlonated_ prefix to all exported symbols
+cat > $test.c <<EOF
+#ifndef __PIZLONATOR_WAS_HERE__
+#error Not Fil-C
+#endif
+int main(void) { return 0; }
+EOF
+if try $CC -c $CFLAGS $test.c; then
+  echo "Checking for fil-c compiler... Yes." | tee -a configure.log
+  filc=1
+else
+  echo "Checking for fil-c compiler... No." | tee -a configure.log
+fi
 # check for version script support
 cat > $test.c <<EOF
 int foo(void) { return 0; }
@@ -824,7 +838,11 @@ cat > $test.map <<EOF
 };
 EOF
 if test $shared -eq 1; then
-  sed < $SRCDIR/zlib${SUFFIX}.map.in -e "s/@ZLIB_SYMBOL_PREFIX@/$symbol_prefix/g" -e "s/@WIDE@/$wide/g" > zlib${SUFFIX}.map
+  if test $filc -eq 1; then
+    sed < $SRCDIR/zlib${SUFFIX}.map.in -e "s/@ZLIB_SYMBOL_PREFIX@/pizlonated_$symbol_prefix/g" -e "s/@WIDE@/$wide/g" > zlib${SUFFIX}.map
+  else
+    sed < $SRCDIR/zlib${SUFFIX}.map.in -e "s/@ZLIB_SYMBOL_PREFIX@/$symbol_prefix/g" -e "s/@WIDE@/$wide/g" > zlib${SUFFIX}.map
+  fi
   LDVERSIONSCRIPT="-Wl,--version-script,$BUILDDIR/$MAPNAME"
   if try $CC -c $SFLAGS $test.c && try $LDSHARED $LDVERSIONSCRIPT $LDSHAREDFLAGS $LDFLAGS -o $test$shared_ext $test.o $LDSHAREDLIBC; then
     echo "Checking for version script support... $LDVERSIONSCRIPT." | tee -a configure.log

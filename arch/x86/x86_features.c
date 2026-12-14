@@ -26,6 +26,10 @@
 #  endif
 #endif
 
+// fil-c wraps xgetbv
+#if defined(__PIZLONATOR_WAS_HERE__)
+#  include <stdfil.h>
+#endif
 static inline void cpuid(int info, unsigned* eax, unsigned* ebx, unsigned* ecx, unsigned* edx) {
 #if defined(HAVE_CPUID_MS)
     unsigned int registers[4];
@@ -65,6 +69,9 @@ static inline void cpuidex(int info, int subinfo, unsigned* eax, unsigned* ebx, 
 static inline uint64_t xgetbv(unsigned int xcr) {
 #if defined(_MSC_VER) || defined(X86_HAVE_XSAVE_INTRIN)
     return _xgetbv(xcr);
+#elif defined(__PIZLONATOR_WAS_HERE__)
+    Z_UNUSED(xcr);
+    return zxgetbv();
 #elif defined(__GNUC__)
     uint32_t eax, edx;
     __asm__ ( ".byte 0x0f, 0x01, 0xd0" : "=a"(eax), "=d"(edx) : "c"(xcr));
