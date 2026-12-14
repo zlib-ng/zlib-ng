@@ -198,3 +198,40 @@ TEST(deflate, reset_keep_drops_buffered_input) {
         EXPECT_EQ(PREFIX(inflateEnd)(&d_strm), Z_OK);
     }
 }
+
+/* Exercise the minimum and maximum RLE match lengths, with and without
+ * a sync flush between the first byte and its repeats. */
+TEST(deflate_rle, run_boundaries) {
+    /* A three-byte run followed by a mismatch, then a run of zeros. */
+    const uint32_t prefix = 4;
+    uint8_t input[prefix + 517] = {'A', 'A', 'A', 'B'}, compressed[1024], decoded[sizeof(input)];
+
+    for (uint32_t length : {1u, 2u, 3u, 4u, 5u, 257u, 258u, 259u, 260u, 517u}) {
+        const uint32_t size = prefix + length;
+        for (uint32_t split : {0u, prefix + 1u}) {
+            SCOPED_TRACE(testing::Message() << "length " << length << ", split " << split);
+            PREFIX3(stream) strm = {};
+            ASSERT_EQ(PREFIX(deflateInit2)(&strm, 6, Z_DEFLATED, MAX_WBITS, MAX_MEM_LEVEL, Z_RLE), Z_OK);
+            strm.next_in = input;
+            strm.next_out = compressed;
+            strm.avail_out = sizeof(compressed);
+            if (split) {
+                strm.avail_in = split;
+                EXPECT_EQ(PREFIX(deflate)(&strm, Z_SYNC_FLUSH), Z_OK);
+            }
+            strm.avail_in = size - split;
+            EXPECT_EQ(PREFIX(deflate)(&strm, Z_FINISH), Z_STREAM_END);
+            z_uintmax_t compressed_len = strm.total_out;
+            EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
+
+            /* A literal-only encoding needs at least one bit per byte. */
+            if (length >= 257) {
+                EXPECT_LT(compressed_len * 8, length);
+            }
+            z_uintmax_t decoded_len = sizeof(decoded);
+            EXPECT_EQ(PREFIX(uncompress)(decoded, &decoded_len, compressed, compressed_len), Z_OK);
+            EXPECT_EQ(decoded_len, size);
+            EXPECT_EQ(memcmp(input, decoded, size), 0);
+        }
+    }
+}
