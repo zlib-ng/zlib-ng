@@ -648,9 +648,8 @@ TEST(inflate_api_errors, prime_negative_clears) {
 
 /* uncompress2() with a NULL destLen pointer:
  * - in native mode the call is rejected with Z_STREAM_ERROR;
- * - in compat mode a NULL destLen is treated as a zero-byte buffer, so the
- *   stream is decoded into a one-byte probe buffer and the truncated result
- *   is reported as Z_DATA_ERROR. */
+ * - in compat mode a NULL destLen is treated as a zero-byte buffer, which the
+ *   decompressed message does not fit, so Z_BUF_ERROR is returned. */
 TEST(inflate_api_errors, uncompress2_null_dest_len) {
     uint8_t compressed[128];
     size_t compressed_len = compress_message(compressed, sizeof(compressed));
@@ -658,7 +657,7 @@ TEST(inflate_api_errors, uncompress2_null_dest_len) {
 
     z_uintmax_t source_len = (z_uintmax_t)compressed_len;
 #ifdef ZLIB_COMPAT
-    EXPECT_EQ(PREFIX(uncompress2)(NULL, NULL, compressed, &source_len), Z_DATA_ERROR);
+    EXPECT_EQ(PREFIX(uncompress2)(NULL, NULL, compressed, &source_len), Z_BUF_ERROR);
 #else
     EXPECT_EQ(PREFIX(uncompress2)(NULL, NULL, compressed, &source_len), Z_STREAM_ERROR);
 #endif
@@ -758,6 +757,61 @@ TEST(inflate_api_errors, uncompress_truncated_source) {
     z_uintmax_t output_len = sizeof(output);
     z_uintmax_t source_len = 3;
     EXPECT_EQ(PREFIX(uncompress2)(output, &output_len, compressed, &source_len), Z_DATA_ERROR);
+}
+
+/* uncompress2() with a zero-byte output buffer:
+ * - a stream that decompresses to nothing fits, so Z_OK is returned;
+ * - a stream holding one or more bytes does not fit, so Z_BUF_ERROR is
+ *   returned whether dest is NULL or not, and destLen reports zero. */
+TEST(inflate_api_errors, uncompress_zero_length_output) {
+    uint8_t compressed[128];
+    uint8_t output[1];
+    z_uintmax_t compressed_len, output_len, source_len;
+
+    compressed_len = sizeof(compressed);
+    ASSERT_EQ(PREFIX(compress)(compressed, &compressed_len, (const uint8_t *)"", 0), Z_OK);
+    output_len = 0;
+    source_len = compressed_len;
+    EXPECT_EQ(PREFIX(uncompress2)(output, &output_len, compressed, &source_len), Z_OK);
+    EXPECT_EQ(output_len, 0u);
+    EXPECT_EQ(source_len, compressed_len);
+
+    compressed_len = sizeof(compressed);
+    ASSERT_EQ(PREFIX(compress)(compressed, &compressed_len, (const uint8_t *)"a", 1), Z_OK);
+    output_len = 0;
+    source_len = compressed_len;
+    EXPECT_EQ(PREFIX(uncompress2)(output, &output_len, compressed, &source_len), Z_BUF_ERROR);
+    EXPECT_EQ(output_len, 0u);
+
+    compressed_len = (z_uintmax_t)compress_message(compressed, sizeof(compressed));
+    ASSERT_GT(compressed_len, 0u);
+    output_len = 0;
+    source_len = compressed_len;
+    EXPECT_EQ(PREFIX(uncompress2)(output, &output_len, compressed, &source_len), Z_BUF_ERROR);
+    EXPECT_EQ(output_len, 0u);
+    output_len = 0;
+    source_len = compressed_len;
+    EXPECT_EQ(PREFIX(uncompress2)(NULL, &output_len, compressed, &source_len), Z_BUF_ERROR);
+    EXPECT_EQ(output_len, 0u);
+}
+
+/* uncompress2() with an output buffer of exactly the decompressed length, fed
+ * a stream that is missing the last byte of its Adler-32 trailer:
+ * - all of the data fits, but the stream is incomplete, so Z_DATA_ERROR is
+ *   returned;
+ * - destLen reports the full decompressed length and all input is consumed. */
+TEST(inflate_api_errors, uncompress_truncated_trailer_exact_output) {
+    uint8_t compressed[128];
+    size_t compressed_len = compress_message(compressed, sizeof(compressed));
+    ASSERT_GT(compressed_len, 0u);
+
+    uint8_t output[64];
+    z_uintmax_t output_len = (z_uintmax_t)strlen(kMessage);
+    z_uintmax_t source_len = (z_uintmax_t)(compressed_len - 1);
+    EXPECT_EQ(PREFIX(uncompress2)(output, &output_len, compressed, &source_len), Z_DATA_ERROR);
+    EXPECT_EQ(output_len, (z_uintmax_t)strlen(kMessage));
+    EXPECT_EQ(source_len, (z_uintmax_t)(compressed_len - 1));
+    EXPECT_EQ(memcmp(output, kMessage, strlen(kMessage)), 0);
 }
 
 /* uncompress2() on a stream with a corrupted payload byte:
