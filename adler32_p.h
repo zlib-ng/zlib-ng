@@ -219,10 +219,10 @@ Z_FORCEINLINE static uint32_t adler32_copy_tail(uint32_t adler, uint8_t *dst, co
                                                 uint32_t sum2, const int REBASE, const int MAX_LEN, const int COPY) {
     Z_UNUSED(MAX_LEN);
     adler32_swar_span(&adler, dst, buf, len, &sum2, COPY, 0);
-    if (REBASE) {
-        adler %= BASE;
-        sum2 %= BASE;
-    }
+    if (!REBASE) /* return here, clang turns an if around the modulo into slower vector code */
+        return adler | (sum2 << 16);
+    adler %= BASE;
+    sum2 %= BASE;
     /* D = B * 65536 + A, see: https://en.wikipedia.org/wiki/Adler-32. */
     return adler | (sum2 << 16);
 }
