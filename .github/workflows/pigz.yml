@@ -97,7 +97,7 @@ jobs:
     - name: Generate project files
       run: |
         cmake ${{ matrix.cmake-args }} \
-          -DCMAKE_BUILD_TYPE=${{ matrix.build-config || 'Release' }} \
+          -DCMAKE_BUILD_TYPE=Release }} \
           -DBUILD_SHARED_LIBS=OFF \
           -DZLIB_ROOT=../.. \
           -DWITH_CODE_COVERAGE=ON \
@@ -106,7 +106,6 @@ jobs:
       working-directory: test/pigz
       env:
         CC: ${{ matrix.compiler }}
-        CFLAGS: ${{ matrix.cflags }}
         LDFLAGS: ${{ matrix.ldflags }}
         CI: true
 
