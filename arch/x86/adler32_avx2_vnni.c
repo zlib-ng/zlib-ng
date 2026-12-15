@@ -33,28 +33,29 @@ rempeel:
     const __m256i dot2v_0 = _mm256_setr_epi8(32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15,
                                              14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1);
 
-    const __m256i zero = _mm256_setzero_si256();
     /* Just like the avx512 version but we need to split over 2 registers */
     __m256i vs1a, vs2a, vs2_0a;
     __m256i vs1b, vs2b, vs2_0b;
 
     while (len >= 32) {
-        /* Set the bottommost bytes */
-        vs1a = _mm256_zextsi128_si256(_mm_cvtsi32_si128(adler0));
-        vs2a = _mm256_zextsi128_si256(_mm_cvtsi32_si128(adler1));
+        vs1a = _mm256_setzero_si256();
+        vs2a = _mm256_setzero_si256();
 
-        vs1b = zero;
-        vs2b = zero;
+        vs1b = _mm256_setzero_si256();
+        vs2b = _mm256_setzero_si256();
 
         __m256i vs1_0a = vs1a;
         __m256i vs1_0b = vs1b;
-        __m256i vs3 = zero;
-        __m256i vs3b = zero;
-        vs2_0a = zero;
-        vs2_0b = zero;
+        __m256i vs3 = _mm256_setzero_si256();
+        __m256i vs3b = _mm256_setzero_si256();
+        vs2_0a = _mm256_setzero_si256();
+        vs2_0b = _mm256_setzero_si256();
 
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)32);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        adler1 += (uint32_t)k * adler0;
 
         /* We might get a tad bit more ILP here if we sum to a second register in the loop */
         __m256i vbuf0, vbuf1, vbuf2, vbuf3;
@@ -72,8 +73,8 @@ rempeel:
             src += 128;
             k -= 128;
 
-            __m256i vs1_sada = _mm256_sad_epu8(vbuf0, zero);
-            __m256i vs1_sadb = _mm256_sad_epu8(vbuf1, zero);
+            __m256i vs1_sada = _mm256_sad_epu8(vbuf0, _mm256_setzero_si256());
+            __m256i vs1_sadb = _mm256_sad_epu8(vbuf1, _mm256_setzero_si256());
 
             vs1a = _mm256_add_epi32(vs1a, vs1_sada);
             vs1b = _mm256_add_epi32(vs1b, vs1_sadb);
@@ -87,8 +88,8 @@ rempeel:
             vs3 = _mm256_add_epi32(vs3, vs1a);
             vs3b = _mm256_add_epi32(vs3b, vs1b);
 
-            vs1_sada = _mm256_sad_epu8(vbuf2, zero);
-            vs1_sadb = _mm256_sad_epu8(vbuf3, zero);
+            vs1_sada = _mm256_sad_epu8(vbuf2, _mm256_setzero_si256());
+            vs1_sadb = _mm256_sad_epu8(vbuf3, _mm256_setzero_si256());
 
             vs1a = _mm256_add_epi32(vs1a, vs1_sada);
             vs1b = _mm256_add_epi32(vs1b, vs1_sadb);
@@ -109,7 +110,7 @@ rempeel:
         vs1a = _mm256_add_epi32(vs1a, vs1b);
         vs1_0a = _mm256_add_epi32(vs1_0a, vs1_0b);
 
-        vs3 = zero;
+        vs3 = _mm256_setzero_si256();
 
 
         while (k >= 32) {
@@ -117,7 +118,7 @@ rempeel:
             src += 32;
             k -= 32;
 
-            __m256i vs1_sad = _mm256_sad_epu8(vbuf, zero); // Sum of abs diff, resulting in 2 x int32's
+            __m256i vs1_sad = _mm256_sad_epu8(vbuf, _mm256_setzero_si256()); // Sum of abs diff, resulting in 2 x int32's
 
             vs1a = _mm256_add_epi32(vs1a, vs1_sad);
             vs3 = _mm256_add_epi32(vs3, vs1_0a);
@@ -128,8 +129,8 @@ rempeel:
         vs3 = _mm256_slli_epi32(vs3, 5);
         vs2a = _mm256_add_epi32(vs2a, vs3);
 
-        adler0 = partial_hsum256(vs1a) % BASE;
-        adler1 = hsum256(vs2a) % BASE;
+        adler0 = (adler0 + partial_hsum256(vs1a)) % BASE;
+        adler1 = (adler1 + hsum256(vs2a)) % BASE;
     }
 
     adler = adler0 | (adler1 << 16);
@@ -164,15 +165,14 @@ rem_peel_copy:
     const __m256i dot2v_0 = _mm256_setr_epi8(32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15,
                                              14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1);
 
-    const __m256i zero = _mm256_setzero_si256();
     __m256i vs1, vs2, vs2_0, vs3_0;
 
     while (len >= 32) {
         vs1 = _mm256_zextsi128_si256(_mm_cvtsi32_si128(adler0));
         vs2 = _mm256_zextsi128_si256(_mm_cvtsi32_si128(adler1));
         __m256i vs1_0 = vs1;
-        __m256i vs1_1 = zero;
-        __m256i vs3 = zero;
+        __m256i vs1_1 = _mm256_setzero_si256();
+        __m256i vs3 = _mm256_setzero_si256();
         vs2_0 = vs3;
         vs3_0 = vs3;
 
@@ -197,8 +197,8 @@ rem_peel_copy:
             dst += 64;
             k -= 64;
 
-            __m256i vs1_sad = _mm256_sad_epu8(vbuf0, zero);
-            __m256i vs1_sad2 = _mm256_sad_epu8(vbuf1, zero);
+            __m256i vs1_sad = _mm256_sad_epu8(vbuf0, _mm256_setzero_si256());
+            __m256i vs1_sad2 = _mm256_sad_epu8(vbuf1, _mm256_setzero_si256());
 
             /* multiply-add, resulting in 16 ints. Fuse with sum stage from prior versions, as we now have the dp
              * instructions to eliminate them */
@@ -226,7 +226,7 @@ rem_peel_copy:
             dst += 32;
             k -= 32;
 
-            __m256i vs1_sad = _mm256_sad_epu8(vbuf, zero); // Sum of abs diff, resulting in 2 x int32's
+            __m256i vs1_sad = _mm256_sad_epu8(vbuf, _mm256_setzero_si256()); // Sum of abs diff, resulting in 2 x int32's
 
             vs1 = _mm256_add_epi32(vs1, vs1_sad);
             vs3 = _mm256_add_epi32(vs3, vs1_0);

@@ -34,14 +34,16 @@ rem_peel:
                                           38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55,
                                           56, 57, 58, 59, 60, 61, 62, 63, 64);
 
-    const __m512i zero = _mm512_setzero_si512();
     __m512i vs1, vs2_0;
 
     while (len >= 64) {
-        vs1 = _mm512_zextsi128_si512(_mm_cvtsi32_si128(adler0));
-        vs2_0 = _mm512_zextsi128_si512(_mm_cvtsi32_si128(adler1));
+        vs1 = _mm512_setzero_si512();
+        vs2_0 = _mm512_setzero_si512();
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)64);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        adler1 += (uint32_t)k * adler0;
         __m512i vs1_0 = vs1;
         __m512i vs3 = _mm512_setzero_si512();
 
@@ -57,7 +59,7 @@ rem_peel:
             src += 64;
             k -= 64;
 
-            __m512i vs1_sad = _mm512_sad_epu8(vbuf0, zero);
+            __m512i vs1_sad = _mm512_sad_epu8(vbuf0, _mm512_setzero_si512());
             vs1 = _mm512_add_epi32(vs1, vs1_sad);
             vs3 = _mm512_add_epi32(vs3, vs1_0);
             vs2_0 = _mm512_dpbusd_epi32(vs2_0, vbuf0, dot2v);
@@ -74,26 +76,26 @@ rem_peel:
             k -= 256;
 
             // Chunk 0
-            __m512i vs1_sad0 = _mm512_sad_epu8(vbuf0, zero);
+            __m512i vs1_sad0 = _mm512_sad_epu8(vbuf0, _mm512_setzero_si512());
             vs1 = _mm512_add_epi32(vs1, vs1_sad0);
             vs3 = _mm512_add_epi32(vs3, vs1_0);
             vs2_0 = _mm512_dpbusd_epi32(vs2_0, vbuf0, dot2v);
 
             // Chunk 1
             vs3 = _mm512_add_epi32(vs3, vs1);
-            __m512i vs1_sad1 = _mm512_sad_epu8(vbuf1, zero);
+            __m512i vs1_sad1 = _mm512_sad_epu8(vbuf1, _mm512_setzero_si512());
             vs1 = _mm512_add_epi32(vs1, vs1_sad1);
             vs2_1 = _mm512_dpbusd_epi32(vs2_1, vbuf1, dot2v);
 
             // Chunk 2
             vs3 = _mm512_add_epi32(vs3, vs1);
-            __m512i vs1_sad2 = _mm512_sad_epu8(vbuf2, zero);
+            __m512i vs1_sad2 = _mm512_sad_epu8(vbuf2, _mm512_setzero_si512());
             vs1 = _mm512_add_epi32(vs1, vs1_sad2);
             vs2_2 = _mm512_dpbusd_epi32(vs2_2, vbuf2, dot2v);
 
             // Chunk 3
             vs3 = _mm512_add_epi32(vs3, vs1);
-            __m512i vs1_sad3 = _mm512_sad_epu8(vbuf3, zero);
+            __m512i vs1_sad3 = _mm512_sad_epu8(vbuf3, _mm512_setzero_si512());
             vs1 = _mm512_add_epi32(vs1, vs1_sad3);
             vs2_3 = _mm512_dpbusd_epi32(vs2_3, vbuf3, dot2v);
 
@@ -110,8 +112,8 @@ rem_peel:
         vs2_2 = _mm512_add_epi32(vs2_2, vs2_3);
         vs2_0 = _mm512_add_epi32(vs2_0, vs2_2);
 
-        adler0 = partial_hsum(vs1) % BASE;
-        adler1 = _mm512_reduce_add_epu32(vs2_0) % BASE;
+        adler0 = (adler0 + partial_hsum(vs1)) % BASE;
+        adler1 = (adler1 + _mm512_reduce_add_epu32(vs2_0)) % BASE;
     }
 
     adler = adler0 | (adler1 << 16);
@@ -142,15 +144,17 @@ rem_peel_copy:
     const __m256i dot2v = _mm256_set_epi8(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
                                           20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32);
 
-    const __m256i zero = _mm256_setzero_si256();
     __m256i vs1, vs2_0;
 
     while (len >= 32) {
-        vs1 = _mm256_zextsi128_si256(_mm_cvtsi32_si128(adler0));
-        vs2_0 = _mm256_zextsi128_si256(_mm_cvtsi32_si128(adler1));
+        vs1 = _mm256_setzero_si256();
+        vs2_0 = _mm256_setzero_si256();
 
         size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)32);
         len -= k;
+        /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
+         * previous call's checksum */
+        adler1 += (uint32_t)k * adler0;
 
         __m256i vs1_0 = vs1;
         __m256i vs3 = _mm256_setzero_si256();
@@ -168,7 +172,7 @@ rem_peel_copy:
             src += 32;
             k -= 32;
 
-            __m256i vs1_sad = _mm256_sad_epu8(vbuf0, zero);
+            __m256i vs1_sad = _mm256_sad_epu8(vbuf0, _mm256_setzero_si256());
             vs1 = _mm256_add_epi32(vs1, vs1_sad);
             vs3 = _mm256_add_epi32(vs3, vs1_0);
             vs2_0 = _mm256_dpbusd_epi32(vs2_0, vbuf0, dot2v);
@@ -190,23 +194,23 @@ rem_peel_copy:
             _mm256_storeu_si256((__m256i*)(dst + 96), vbuf3);
             dst += 128;
 
-            __m256i vs1_sad0 = _mm256_sad_epu8(vbuf0, zero);
+            __m256i vs1_sad0 = _mm256_sad_epu8(vbuf0, _mm256_setzero_si256());
             vs1 = _mm256_add_epi32(vs1, vs1_sad0);
             vs3 = _mm256_add_epi32(vs3, vs1_0);
             vs2_0 = _mm256_dpbusd_epi32(vs2_0, vbuf0, dot2v);
 
             vs3 = _mm256_add_epi32(vs3, vs1);
-            __m256i vs1_sad1 = _mm256_sad_epu8(vbuf1, zero);
+            __m256i vs1_sad1 = _mm256_sad_epu8(vbuf1, _mm256_setzero_si256());
             vs1 = _mm256_add_epi32(vs1, vs1_sad1);
             vs2_1 = _mm256_dpbusd_epi32(vs2_1, vbuf1, dot2v);
 
             vs3 = _mm256_add_epi32(vs3, vs1);
-            __m256i vs1_sad2 = _mm256_sad_epu8(vbuf2, zero);
+            __m256i vs1_sad2 = _mm256_sad_epu8(vbuf2, _mm256_setzero_si256());
             vs1 = _mm256_add_epi32(vs1, vs1_sad2);
             vs2_2 = _mm256_dpbusd_epi32(vs2_2, vbuf2, dot2v);
 
             vs3 = _mm256_add_epi32(vs3, vs1);
-            __m256i vs1_sad3 = _mm256_sad_epu8(vbuf3, zero);
+            __m256i vs1_sad3 = _mm256_sad_epu8(vbuf3, _mm256_setzero_si256());
             vs1 = _mm256_add_epi32(vs1, vs1_sad3);
             vs2_3 = _mm256_dpbusd_epi32(vs2_3, vbuf3, dot2v);
 
@@ -220,8 +224,8 @@ rem_peel_copy:
         vs2_2 = _mm256_add_epi32(vs2_2, vs2_3);
         vs2_0 = _mm256_add_epi32(vs2_0, vs2_2);
 
-        adler0 = partial_hsum256(vs1) % BASE;
-        adler1 = hsum256(vs2_0) % BASE;
+        adler0 = (adler0 + partial_hsum256(vs1)) % BASE;
+        adler1 = (adler1 + hsum256(vs2_0)) % BASE;
     }
 
     adler = adler0 | (adler1 << 16);
