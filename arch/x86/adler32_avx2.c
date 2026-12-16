@@ -27,6 +27,10 @@ rem_peel:
     if (len < 16) {
         return adler32_copy_tail(adler0, dst, src, len, adler1, 1, 15, COPY);
     } else if (len < 32) {
+#ifdef __clang__
+        /* Clang 17+ omits vzeroupper here: https://github.com/llvm/llvm-project/issues/251253 */
+        _mm256_zeroupper();
+#endif
         if (COPY) {
             return adler32_copy_sse42(adler, dst, src, len);
         } else {
