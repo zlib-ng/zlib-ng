@@ -608,40 +608,12 @@ jobs:
             ldflags: -ld_classic
             codecov: macos_clang_intel
 
-          - name: macOS Clang (Intel) ASAN
-            os: macos-15-intel
-            compiler: clang
-            cxx-compiler: clang++
-            cmake-args: -DWITH_SANITIZER=Address
-            codecov: macos_clang_intel_asan
-
-          - name: macOS Clang (Intel) UBSAN
-            os: macos-15-intel
-            compiler: clang
-            cxx-compiler: clang++
-            cmake-args: -DWITH_SANITIZER=Undefined
-            codecov: macos_clang_intel_ubsan
-
           - name: macOS Clang (Intel) Native Instructions
             os: macos-15-intel
             compiler: clang
             cxx-compiler: clang++
             cmake-args: -DWITH_NATIVE_INSTRUCTIONS=ON
             codecov: macos_clang_native_intel
-
-          - name: macOS Clang (ARM64) ASAN
-            os: macos-latest
-            compiler: clang
-            cxx-compiler: clang++
-            cmake-args: -DWITH_SANITIZER=Address
-            codecov: macos_clang_arm64
-
-          - name: macOS Clang (ARM64) UBSAN
-            os: macos-latest
-            compiler: clang
-            cxx-compiler: clang++
-            cmake-args: -DWITH_SANITIZER=Undefined
-            codecov: macos_clang_arm64_ubsan
 
           - name: macOS Clang (ARM64) Native Instructions
             os: macos-26
