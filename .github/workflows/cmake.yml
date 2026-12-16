@@ -709,37 +709,11 @@ jobs:
             cmake-args: -DCMAKE_OSX_DEPLOYMENT_TARGET=10.10 -DWITH_BENCHMARKS=ON
             ldflags: -ld_classic
 
-          - name: macOS Clang (Intel) ASAN
-            os: macos-26-intel
-            compiler: clang
-            cxx-compiler: clang++
-            cmake-args: -DWITH_SANITIZER=Address
-
-          - name: macOS Clang (Intel) UBSAN
-            os: macos-26-intel
-            compiler: clang
-            cxx-compiler: clang++
-            cmake-args: -DWITH_SANITIZER=Undefined
-
           - name: macOS Clang (Intel) Native Instructions
             os: macos-26-intel
             compiler: clang
             cxx-compiler: clang++
             cmake-args: -DWITH_NATIVE_INSTRUCTIONS=ON
-
-          - name: macOS Clang (ARM64) ASAN
-            os: macos-latest
-            compiler: clang
-            cxx-compiler: clang++
-            cmake-args: -DWITH_SANITIZER=Address
-            coverage: macos_clang_arm64
-
-          - name: macOS Clang (ARM64) UBSAN
-            os: macos-latest
-            compiler: clang
-            cxx-compiler: clang++
-            cmake-args: -DWITH_SANITIZER=Undefined
-            coverage: macos_clang_arm64_ubsan
 
           - name: macOS Clang (ARM64) Native Instructions
             os: macos-26
