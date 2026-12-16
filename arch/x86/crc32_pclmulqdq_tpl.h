@@ -26,6 +26,7 @@
 #include "crc32_braid_tbl.h"
 #include "crc32_p.h"
 #include "x86_intrins.h"
+#include "zmemory.h"
 
 /* 512-bit VPCLMULQDQ path requires AVX-512F */
 #if defined(X86_VPCLMULQDQ) && defined(__AVX512F__)
@@ -534,6 +535,59 @@ static inline void fold_block_chorba(const uint8_t **src, uint8_t **dst, size_t 
 }
 #endif
 
+/* Hashes the high bytes of data, which already have the state xored in, with one Barrett reduction of data * x^32
+ * and the 64-bit reflected mu = floor(x^96 / P) - x^64 */
+Z_FORCEINLINE static uint32_t crc32_clmul_word(uint64_t data) {
+    const __m128i k = _mm_set_epi64x(0x1db710641LL, 0x5a72d812fb808b20LL);
+#ifdef ARCH_32BIT
+    /* MSVC 2015 for x86 fails with an internal compiler error on the _mm_cvtsi64_si128 polyfill here */
+    __m128i x = _mm_insert_epi32(_mm_cvtsi32_si128((int32_t)data), (int32_t)(data >> 32), 1);
+#else
+    __m128i x = _mm_cvtsi64_si128((int64_t)data);
+#endif
+    __m128i q = _mm_clmulepi64_si128(x, k, 0x00);
+    q = _mm_xor_si128(x, _mm_slli_epi64(q, 1));
+    __m128i r = _mm_clmulepi64_si128(q, k, 0x10);
+    return (uint32_t)_mm_extract_epi32(r, 2);
+}
+
+/* Updates the inverted state crc with len < 32 bytes, eight at a time; the last partial word is read as the
+ * eight bytes ending at buf + len when an earlier word lets that load stay inside the buffer */
+Z_FORCEINLINE static uint32_t crc32_clmul_small(uint32_t crc, uint8_t *dst, const uint8_t *buf, size_t len,
+                                                const int COPY) {
+    uint64_t word;
+    if (len < 4)
+        return crc32_copy_small(crc, dst, buf, len, 3, COPY);
+    if (len >= 8) {
+        do {
+            word = zng_memread_8(buf);
+            if (COPY) {
+                zng_memwrite_8(dst, word);
+                dst += 8;
+            }
+            crc = crc32_clmul_word(word ^ crc);
+            buf += 8;
+            len -= 8;
+        } while (len >= 8);
+        if (len == 0)
+            return crc;
+        word = zng_memread_8(buf + len - 8);
+        if (COPY)
+            zng_memwrite_8(dst + len - 8, word);
+        word &= ~(uint64_t)0 << (64 - 8 * len);
+    } else {
+        uint32_t a = zng_memread_4(buf);
+        uint32_t b = zng_memread_4(buf + len - 4);
+        if (COPY) {
+            zng_memwrite_4(dst, a);
+            zng_memwrite_4(dst + len - 4, b);
+        }
+        word = ((uint64_t)a << (64 - 8 * len)) | ((uint64_t)b << 32);
+    }
+    uint32_t rest = len < 4 ? crc >> (8 * len) : 0;
+    return crc32_clmul_word(word ^ ((uint64_t)crc << (64 - 8 * len))) ^ rest;
+}
+
 Z_FORCEINLINE static uint32_t crc32_copy_impl(uint32_t crc, uint8_t *dst, const uint8_t *src, size_t len,
                                               const int COPY) {
     size_t copy_len = len;
@@ -547,7 +601,7 @@ Z_FORCEINLINE static uint32_t crc32_copy_impl(uint32_t crc, uint8_t *dst, const 
     }
 
     if (copy_len > 0) {
-        crc = ~crc32_copy_small(~crc, dst, src, copy_len, 31, COPY);
+        crc = ~crc32_clmul_small(~crc, dst, src, copy_len, COPY);
         src += copy_len;
         len -= copy_len;
         if (COPY) {
