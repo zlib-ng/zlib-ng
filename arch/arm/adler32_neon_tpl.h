@@ -281,13 +281,16 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
         pair[1] += vaddvq_u32(s2acc);
 #endif
 
+        len -= (n >> 4) << 4;
+        /* The tail reduces the last block, and NMAX_ALIGNED32 leaves room for its 15 bytes */
+        if (len < 16)
+            break;
+
         pair[0] %= BASE;
         pair[1] %= BASE;
-
-        len -= (n >> 4) << 4;
         n = NMAX_ALIGNED32;
     }
 
     /* Process tail (len < 16).  */
-    return adler32_copy_tail(pair[0], dst, src, len, pair[1], len != 0 || align_diff, 15, COPY);
+    return adler32_copy_tail(pair[0], dst, src, len, pair[1], 1, 15, COPY);
 }

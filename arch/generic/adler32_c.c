@@ -49,13 +49,17 @@ Z_INTERNAL uint32_t adler32_c(uint32_t adler, const uint8_t *buf, size_t len) {
             n -= chunk;
         } while (n >= 8);
 
+        /* Nothing is left to add, so the tail's reduction covers this block */
+        if (!len)
+            break;
+
         adler %= BASE;
         sum2 %= BASE;
         nmax = NMAX_ALIGNED8;
     }
 
     /* do remaining bytes (less than NMAX, still just one modulo) */
-    return adler32_copy_tail(adler, NULL, buf, len, sum2, len != 0, NMAX - 1, 0);
+    return adler32_copy_tail(adler, NULL, buf, len, sum2, 1, NMAX - 1, 0);
 }
 
 Z_INTERNAL uint32_t adler32_copy_c(uint32_t adler, uint8_t *dst, const uint8_t *src, size_t len) {

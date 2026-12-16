@@ -67,6 +67,8 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
             n -= align_diff;
         }
     }
+    /* Leave room for the bytes the tail adds before its reduction */
+    n -= len & 15;
 
     while (len >= 16) {
         vs1 = _mm_setzero_si128();
@@ -136,13 +138,19 @@ unaligned_jmp:
         /* We don't actually need to do a full horizontal sum, since psadbw is actually doing
          * a partial reduction sum implicitly and only summing to integers in vector positions
          * 0 and 2. This saves us some contention on the shuffle port(s) */
-        adler = (adler + partial_hsum(vs1)) % BASE;
-        sum2 = (sum2 + hsum(vs2)) % BASE;
-        n = NMAX;
+        adler += partial_hsum(vs1);
+        sum2 += hsum(vs2);
+        /* The tail reduces the last block */
+        if (len < 16)
+            break;
+
+        adler %= BASE;
+        sum2 %= BASE;
+        n = NMAX - (len & 15);
     }
 
     /* Process tail (len < 16).  */
-    return adler32_copy_tail(adler, NULL, buf, len, sum2, len != 0, 15, 0);
+    return adler32_copy_tail(adler, NULL, buf, len, sum2, 1, 15, 0);
 }
 
 /* SSSE3 unaligned stores have a huge penalty, so we use memcpy. */

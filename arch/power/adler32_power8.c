@@ -139,12 +139,12 @@ Z_FORCEINLINE static uint32_t adler32_impl(uint32_t adler, const uint8_t *buf, s
         vs2 = vec_add(vs1_save, vs2);
         vs2 = vec_sumsu(vs2, vsum2);
     }
-    /* Copy result back to s1, s2 (mod 65521).  */
-    s1 = (s1 + vs1[0]) % BASE;
-    s2 = (s2 + vs2[0]) % BASE;
+    /* Copy result back to s1, s2.  */
+    s1 += vs1[0];
+    s2 += vs2[0];
 
     /* Process tail (len < 16).  */
-    return adler32_copy_tail(s1, NULL, buf, len, s2, len != 0, 15, 0);
+    return adler32_copy_tail(s1, NULL, buf, len, s2, 1, 15, 0);
 }
 
 Z_INTERNAL uint32_t adler32_power8(uint32_t adler, const uint8_t *buf, size_t len) {

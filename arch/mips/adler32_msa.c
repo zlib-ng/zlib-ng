@@ -33,8 +33,8 @@ static Z_FORCEINLINE void msa_accum32(uint32_t *s, const unsigned char *buf, siz
     }
     v2u64 adacc2 = __msa_hadd_u_d(adacc, adacc);
     v2u64 s2acc2 = __msa_hadd_u_d(s2acc, s2acc);
-    s[0] = (uint32_t) ((s[0] + __msa_copy_u_d((v2i64) adacc2, 0) + __msa_copy_u_d((v2i64) adacc2, 1)) % BASE); /* Horizontal add and modulo */
-    s[1] = (uint32_t) ((s[1] + __msa_copy_u_d((v2i64) s2acc2, 0) + __msa_copy_u_d((v2i64) s2acc2, 1)) % BASE); /* Horizontal add and modulo */
+    s[0] += (uint32_t) (__msa_copy_u_d((v2i64) adacc2, 0) + __msa_copy_u_d((v2i64) adacc2, 1)); /* Horizontal add */
+    s[1] += (uint32_t) (__msa_copy_u_d((v2i64) s2acc2, 0) + __msa_copy_u_d((v2i64) s2acc2, 1)); /* Horizontal add */
 }
 
 Z_INTERNAL uint32_t adler32_msa(uint32_t adler, const unsigned char *buf, size_t len) {
@@ -64,6 +64,8 @@ Z_INTERNAL uint32_t adler32_msa(uint32_t adler, const unsigned char *buf, size_t
         len -= align_diff;
         n -= align_diff;
     }
+    /* Leave room for the bytes the tail adds before its reduction */
+    n -= len & 15;
 
     while (len >= 16) {
         n = MIN(len, n);
@@ -73,10 +75,16 @@ Z_INTERNAL uint32_t adler32_msa(uint32_t adler, const unsigned char *buf, size_t
         size_t k = (n / 16) * 16;
         buf += k;
         len -= k;
-        n = NMAX;
+        /* The tail reduces the last block */
+        if (len < 16)
+            break;
+
+        pair[0] %= BASE;
+        pair[1] %= BASE;
+        n = NMAX - (len & 15);
     }
     /* Process tail (len < 16).  */
-    return adler32_copy_tail(pair[0], NULL, buf, len, pair[1], len != 0 || align_diff, 15, 0);
+    return adler32_copy_tail(pair[0], NULL, buf, len, pair[1], 1, 15, 0);
 }
 
 /* MSA stores can have higher latency than optimized memcpy */
