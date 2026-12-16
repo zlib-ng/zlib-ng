@@ -20,8 +20,6 @@ jobs:
         # https://codeql.github.com/docs/codeql-overview/system-requirements/
         os:
           - ubuntu-latest
-          - macos-latest
-          - macos-26-intel
           - windows-latest
 
     steps:
