@@ -57,6 +57,17 @@
 #define CHORBA_XOR_NONE(k)
 #define CHORBA_XOR_BUF(k) ^ ring_in[k]
 
+/* A round's word k needs the word 22 back, which ring_out1[k] holds. x86 has too few registers to
+ * keep 22 words, so it reads that word back from the bitbuffer, and the carries hold only the words
+ * 7 and 11 back. Elsewhere it stays in a register, since on AArch64 the reads cost more. */
+#ifdef ARCH_X86
+#  define CHORBA_BACK(k, w) ^ ring_out1[k]
+#  define CHORBA_CARRY(w, rest) rest
+#else
+#  define CHORBA_BACK(k, w) ^ (w)
+#  define CHORBA_CARRY(w, rest) (w) ^ rest
+#endif
+
 /* Processes one 32-word round. lo and hi pick the bitbuffer source for words 0-21 and 22-31.
  * Each four words are stored once computed, so a word is dead 22 words after it. */
 #define CHORBA_ROUND(lo, hi) \
@@ -69,93 +80,93 @@
         chorba_worda_t *ring_out1 = bitbuffer + ((i / sizeof(chorba_word_t)) + 14848) % bitbuffer_size_zwords; \
         chorba_worda_t *ring_out2 = bitbuffer + ((i / sizeof(chorba_word_t)) + 14880) % bitbuffer_size_zwords; \
         \
-        in1 = CHORBA_IN(0) ^ next1 CHORBA_XOR(lo, 0); \
-        in2 = CHORBA_IN(1) ^ next2 CHORBA_XOR(lo, 1); \
-        in3 = CHORBA_IN(2) ^ next3 CHORBA_XOR(lo, 2); \
-        in4 = CHORBA_IN(3) ^ next4 CHORBA_XOR(lo, 3); \
+        in1 = CHORBA_IN(0) CHORBA_BACK(0, 0) ^ next1 CHORBA_XOR(lo, 0); \
+        in2 = CHORBA_IN(1) CHORBA_BACK(1, 0) ^ next2 CHORBA_XOR(lo, 1); \
+        in3 = CHORBA_IN(2) CHORBA_BACK(2, 0) ^ next3 CHORBA_XOR(lo, 2); \
+        in4 = CHORBA_IN(3) CHORBA_BACK(3, 0) ^ next4 CHORBA_XOR(lo, 3); \
         ring_out1[22] = in1; \
         ring_out1[23] = in2; \
         ring_out1[24] = in3; \
         ring_out1[25] = in4; \
-        in5 = CHORBA_IN(4) ^ next5 CHORBA_XOR(lo, 4); \
-        in6 = CHORBA_IN(5) ^ next6 CHORBA_XOR(lo, 5); \
-        in7 = CHORBA_IN(6) ^ next7 CHORBA_XOR(lo, 6); \
-        in8 = CHORBA_IN(7) ^ next8 ^ in1 CHORBA_XOR(lo, 7); \
+        in5 = CHORBA_IN(4) CHORBA_BACK(4, 0) ^ next5 CHORBA_XOR(lo, 4); \
+        in6 = CHORBA_IN(5) CHORBA_BACK(5, 0) ^ next6 CHORBA_XOR(lo, 5); \
+        in7 = CHORBA_IN(6) CHORBA_BACK(6, 0) ^ next7 CHORBA_XOR(lo, 6); \
+        in8 = CHORBA_IN(7) CHORBA_BACK(7, 0) ^ next8 ^ in1 CHORBA_XOR(lo, 7); \
         ring_out1[26] = in5; \
         ring_out1[27] = in6; \
         ring_out1[28] = in7; \
         ring_out1[29] = in8; \
-        in9 = CHORBA_IN(8) ^ next9 ^ in2 CHORBA_XOR(lo, 8); \
-        in10 = CHORBA_IN(9) ^ next10 ^ in3 CHORBA_XOR(lo, 9); \
-        in11 = CHORBA_IN(10) ^ next11 ^ in4 CHORBA_XOR(lo, 10); \
-        in12 = CHORBA_IN(11) ^ next12 ^ in1 ^ in5 CHORBA_XOR(lo, 11); \
+        in9 = CHORBA_IN(8) CHORBA_BACK(8, 0) ^ next9 ^ in2 CHORBA_XOR(lo, 8); \
+        in10 = CHORBA_IN(9) CHORBA_BACK(9, 0) ^ next10 ^ in3 CHORBA_XOR(lo, 9); \
+        in11 = CHORBA_IN(10) CHORBA_BACK(10, 0) ^ next11 ^ in4 CHORBA_XOR(lo, 10); \
+        in12 = CHORBA_IN(11) CHORBA_BACK(11, next12) ^ in1 ^ in5 CHORBA_XOR(lo, 11); \
         ring_out1[30] = in9; \
         ring_out1[31] = in10; \
         ring_out2[0] = in11; \
         ring_out2[1] = in12; \
-        in13 = CHORBA_IN(12) ^ next13 ^ in2 ^ in6 CHORBA_XOR(lo, 12); \
-        in14 = CHORBA_IN(13) ^ next14 ^ in3 ^ in7 CHORBA_XOR(lo, 13); \
-        in15 = CHORBA_IN(14) ^ next15 ^ in4 ^ in8 CHORBA_XOR(lo, 14); \
-        in16 = CHORBA_IN(15) ^ next16 ^ in5 ^ in9 CHORBA_XOR(lo, 15); \
+        in13 = CHORBA_IN(12) CHORBA_BACK(12, next13) ^ in2 ^ in6 CHORBA_XOR(lo, 12); \
+        in14 = CHORBA_IN(13) CHORBA_BACK(13, next14) ^ in3 ^ in7 CHORBA_XOR(lo, 13); \
+        in15 = CHORBA_IN(14) CHORBA_BACK(14, next15) ^ in4 ^ in8 CHORBA_XOR(lo, 14); \
+        in16 = CHORBA_IN(15) CHORBA_BACK(15, next16) ^ in5 ^ in9 CHORBA_XOR(lo, 15); \
         ring_out2[2] = in13; \
         ring_out2[3] = in14; \
         ring_out2[4] = in15; \
         ring_out2[5] = in16; \
-        in17 = CHORBA_IN(16) ^ next17 ^ in6 ^ in10 CHORBA_XOR(lo, 16); \
-        in18 = CHORBA_IN(17) ^ next18 ^ in7 ^ in11 CHORBA_XOR(lo, 17); \
-        in19 = CHORBA_IN(18) ^ next19 ^ in8 ^ in12 CHORBA_XOR(lo, 18); \
-        in20 = CHORBA_IN(19) ^ next20 ^ in9 ^ in13 CHORBA_XOR(lo, 19); \
+        in17 = CHORBA_IN(16) CHORBA_BACK(16, next17) ^ in6 ^ in10 CHORBA_XOR(lo, 16); \
+        in18 = CHORBA_IN(17) CHORBA_BACK(17, next18) ^ in7 ^ in11 CHORBA_XOR(lo, 17); \
+        in19 = CHORBA_IN(18) CHORBA_BACK(18, next19) ^ in8 ^ in12 CHORBA_XOR(lo, 18); \
+        in20 = CHORBA_IN(19) CHORBA_BACK(19, next20) ^ in9 ^ in13 CHORBA_XOR(lo, 19); \
         ring_out2[6] = in17; \
         ring_out2[7] = in18; \
         ring_out2[8] = in19; \
         ring_out2[9] = in20; \
-        in21 = CHORBA_IN(20) ^ next21 ^ in10 ^ in14 CHORBA_XOR(lo, 20); \
-        in22 = CHORBA_IN(21) ^ next22 ^ in11 ^ in15 CHORBA_XOR(lo, 21); \
-        in23 = CHORBA_IN(22) ^ in1 ^ in12 ^ in16 CHORBA_XOR(hi, 22); \
-        in24 = CHORBA_IN(23) ^ in2 ^ in13 ^ in17 CHORBA_XOR(hi, 23); \
+        in21 = CHORBA_IN(20) CHORBA_BACK(20, next21) ^ in10 ^ in14 CHORBA_XOR(lo, 20); \
+        in22 = CHORBA_IN(21) CHORBA_BACK(21, next22) ^ in11 ^ in15 CHORBA_XOR(lo, 21); \
+        in23 = CHORBA_IN(22) CHORBA_BACK(22, in1) ^ in12 ^ in16 CHORBA_XOR(hi, 22); \
+        in24 = CHORBA_IN(23) CHORBA_BACK(23, in2) ^ in13 ^ in17 CHORBA_XOR(hi, 23); \
         ring_out2[10] = in21; \
         ring_out2[11] = in22; \
         ring_out2[12] = in23; \
         ring_out2[13] = in24; \
-        in25 = CHORBA_IN(24) ^ in3 ^ in14 ^ in18 CHORBA_XOR(hi, 24); \
-        in26 = CHORBA_IN(25) ^ in4 ^ in15 ^ in19 CHORBA_XOR(hi, 25); \
-        in27 = CHORBA_IN(26) ^ in5 ^ in16 ^ in20 CHORBA_XOR(hi, 26); \
-        in28 = CHORBA_IN(27) ^ in6 ^ in17 ^ in21 CHORBA_XOR(hi, 27); \
+        in25 = CHORBA_IN(24) CHORBA_BACK(24, in3) ^ in14 ^ in18 CHORBA_XOR(hi, 24); \
+        in26 = CHORBA_IN(25) CHORBA_BACK(25, in4) ^ in15 ^ in19 CHORBA_XOR(hi, 25); \
+        in27 = CHORBA_IN(26) CHORBA_BACK(26, in5) ^ in16 ^ in20 CHORBA_XOR(hi, 26); \
+        in28 = CHORBA_IN(27) CHORBA_BACK(27, in6) ^ in17 ^ in21 CHORBA_XOR(hi, 27); \
         ring_out2[14] = in25; \
         ring_out2[15] = in26; \
         ring_out2[16] = in27; \
         ring_out2[17] = in28; \
-        in29 = CHORBA_IN(28) ^ in7 ^ in18 ^ in22 CHORBA_XOR(hi, 28); \
-        in30 = CHORBA_IN(29) ^ in8 ^ in19 ^ in23 CHORBA_XOR(hi, 29); \
-        in31 = CHORBA_IN(30) ^ in9 ^ in20 ^ in24 CHORBA_XOR(hi, 30); \
-        in32 = CHORBA_IN(31) ^ in10 ^ in21 ^ in25 CHORBA_XOR(hi, 31); \
+        in29 = CHORBA_IN(28) CHORBA_BACK(28, in7) ^ in18 ^ in22 CHORBA_XOR(hi, 28); \
+        in30 = CHORBA_IN(29) CHORBA_BACK(29, in8) ^ in19 ^ in23 CHORBA_XOR(hi, 29); \
+        in31 = CHORBA_IN(30) CHORBA_BACK(30, in9) ^ in20 ^ in24 CHORBA_XOR(hi, 30); \
+        in32 = CHORBA_IN(31) CHORBA_BACK(31, in10) ^ in21 ^ in25 CHORBA_XOR(hi, 31); \
         ring_out2[18] = in29; \
         ring_out2[19] = in30; \
         ring_out2[20] = in31; \
         ring_out2[21] = in32; \
         \
-        next1 = in11 ^ in22 ^ in26; \
-        next2 = in12 ^ in23 ^ in27; \
-        next3 = in13 ^ in24 ^ in28; \
-        next4 = in14 ^ in25 ^ in29; \
-        next5 = in15 ^ in26 ^ in30; \
-        next6 = in16 ^ in27 ^ in31; \
-        next7 = in17 ^ in28 ^ in32; \
-        next8 = in18 ^ in29; \
-        next9 = in19 ^ in30; \
-        next10 = in20 ^ in31; \
-        next11 = in21 ^ in32; \
-        next12 = in22; \
-        next13 = in23; \
-        next14 = in24; \
-        next15 = in25; \
-        next16 = in26; \
-        next17 = in27; \
-        next18 = in28; \
-        next19 = in29; \
-        next20 = in30; \
-        next21 = in31; \
-        next22 = in32; \
+        next1 = CHORBA_CARRY(in11, in22 ^ in26); \
+        next2 = CHORBA_CARRY(in12, in23 ^ in27); \
+        next3 = CHORBA_CARRY(in13, in24 ^ in28); \
+        next4 = CHORBA_CARRY(in14, in25 ^ in29); \
+        next5 = CHORBA_CARRY(in15, in26 ^ in30); \
+        next6 = CHORBA_CARRY(in16, in27 ^ in31); \
+        next7 = CHORBA_CARRY(in17, in28 ^ in32); \
+        next8 = CHORBA_CARRY(in18, in29); \
+        next9 = CHORBA_CARRY(in19, in30); \
+        next10 = CHORBA_CARRY(in20, in31); \
+        next11 = CHORBA_CARRY(in21, in32); \
+        next12 = CHORBA_CARRY(in22, 0); \
+        next13 = CHORBA_CARRY(in23, 0); \
+        next14 = CHORBA_CARRY(in24, 0); \
+        next15 = CHORBA_CARRY(in25, 0); \
+        next16 = CHORBA_CARRY(in26, 0); \
+        next17 = CHORBA_CARRY(in27, 0); \
+        next18 = CHORBA_CARRY(in28, 0); \
+        next19 = CHORBA_CARRY(in29, 0); \
+        next20 = CHORBA_CARRY(in30, 0); \
+        next21 = CHORBA_CARRY(in31, 0); \
+        next22 = CHORBA_CARRY(in32, 0); \
     } while (0)
 
 /* Word k of the stream at byte i, with its pending XORs applied */
@@ -457,6 +468,12 @@ Z_INTERNAL Z_NOINLINE uint32_t chorba_buffered_tail(const uint8_t *buf, size_t i
 
 #ifdef CRC32_CHORBA_FALLBACK
 
+#if defined(ARCH_X86) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 12
+/* GCC's analyzer follows one round of the first pass and loses the words its later rounds store, so
+ * it takes the words read back after the first pass for uninitialized */
+#  pragma GCC diagnostic push
+#  pragma GCC diagnostic ignored "-Wanalyzer-use-of-uninitialized-value"
+#endif
 /**
  * Implements the Chorba algorithm for CRC32 computation (https://arxiv.org/abs/2412.16398).
  *
@@ -508,6 +525,11 @@ Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8
     chorba_word_t next21 = 0;
     chorba_word_t next22 = 0;
 
+#ifdef ARCH_X86
+    /* The first round reads back the 22 words before the stream, which are zero */
+    memset(bitbuffer + 14848, 0, 22 * sizeof(chorba_word_t));
+#endif
+
     // do a first pass to zero out bitbuffer
     for (; i < (14848 * sizeof(chorba_word_t)); i += (32 * sizeof(chorba_word_t))) {
         CHORBA_ROUND(NONE, NONE);
@@ -524,6 +546,13 @@ Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8
         CHORBA_ROUND(BUF, BUF);
     }
 
+#ifdef ARCH_X86
+    /* XORs from the last 22 words for the next 22, still in the bitbuffer where they were stored */
+    for (int j = 0; j < 22; j++) {
+        bitbuffer[(j + (i / sizeof(chorba_word_t))) % bitbuffer_size_zwords] ^=
+            bitbuffer[(j + 14848 + (i / sizeof(chorba_word_t))) % bitbuffer_size_zwords];
+    }
+#endif
     bitbuffer[(i / sizeof(chorba_word_t) + 0) % bitbuffer_size_zwords] ^= next1;
     bitbuffer[(i / sizeof(chorba_word_t) + 1) % bitbuffer_size_zwords] ^= next2;
     bitbuffer[(i / sizeof(chorba_word_t) + 2) % bitbuffer_size_zwords] ^= next3;
@@ -558,6 +587,10 @@ Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8
 #endif
     return crc;
 }
+
+#if defined(ARCH_X86) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 12
+#  pragma GCC diagnostic pop
+#endif
 
 #  if CHORBA_W == 8
 /* Implement Chorba algorithm from https://arxiv.org/abs/2412.16398 */
