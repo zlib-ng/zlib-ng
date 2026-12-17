@@ -817,6 +817,7 @@ jobs:
       with:
         update: true
         msystem: MINGW32
+        suppress-deprecation-warnings: msystem-mingw32
         install: >-
           pkg-config
           make
