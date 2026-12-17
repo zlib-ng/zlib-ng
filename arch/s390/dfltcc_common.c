@@ -18,17 +18,22 @@ int Z_INTERNAL PREFIX(dfltcc_enabled) = DFLTCC_ENABLED;
 
 #ifdef DFLTCC_ENV
 static void __attribute__((constructor)) dfltcc_init_env(void) {
-    const char *value;
+    const char *dfltcc_env_value = NULL;
+    const char *source_date_epoch = NULL;
 
 #  ifdef HAVE_SECURE_GETENV
-    value = secure_getenv("DFLTCC");
+    dfltcc_env_value = secure_getenv("DFLTCC");
+    source_date_epoch = secure_getenv("SOURCE_DATE_EPOCH");
 #  else
-    value = getenv("DFLTCC");
+    dfltcc_env_value = getenv("DFLTCC");
+    source_date_epoch = getenv("SOURCE_DATE_EPOCH");
 #  endif
 
-    if (value == NULL)
-        PREFIX(dfltcc_enabled) = DFLTCC_ENABLED;
+    if (source_date_epoch != NULL)
+        PREFIX(dfltcc_enabled) = 0;
+    else if (dfltcc_env_value != NULL)
+        PREFIX(dfltcc_enabled) = strcmp(dfltcc_env_value, "0") != 0;
     else
-        PREFIX(dfltcc_enabled) = strcmp(value, "0") != 0;
+        PREFIX(dfltcc_enabled) = DFLTCC_ENABLED;
 }
 #endif
