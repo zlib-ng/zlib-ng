@@ -19,8 +19,10 @@ in hardware. In order to enable hardware compression for levels 1-6
 
 At runtime, set `DFLTCC=0` to disable DFLTCC for both compression and
 decompression. If `DFLTCC` is unset or has any other value, DFLTCC remains
-enabled wherever the hardware and stream settings support it. Note that
-this environment variable has no effect unless zlib-ng was built with
+enabled wherever the hardware and stream settings support it. Setting
+`SOURCE_DATE_EPOCH` to any value also disables DFLTCC, because the hardware
+does not produce deterministic output (see Limitations below). Both
+environment variables have no effect unless zlib-ng was built with
 `-DWITH_DFLTCC_ENV=1`.
 
 SystemZ deflate hardware acceleration is available on [IBM z15](
@@ -42,12 +44,15 @@ speed-up can be as high as 15x.
 
 # Limitations
 
-Two DFLTCC compression calls with identical inputs are not guaranteed to
-produce identical outputs. Therefore care should be taken when using
-hardware compression when reproducible results are desired. In
-particular, zlib-ng-specific `zng_deflateSetParams` call allows setting
-`Z_DEFLATE_REPRODUCIBLE` parameter, which disables DFLTCC support for a
-particular stream.
+The DFLTCC hardware is non-deterministic: two compression calls with
+identical inputs are not guaranteed to produce identical outputs. The
+hardware decompressor may also accept or reject streams differently from
+the software implementation, and may return different error codes for the
+same invalid input. Therefore care should be taken when reproducible
+results are required. Per-stream, `zng_deflateSetParams` with
+`Z_DEFLATE_REPRODUCIBLE` disables DFLTCC for that stream. Process-wide,
+building with `-DWITH_DFLTCC_ENV=1` and setting `DFLTCC=0` or
+`SOURCE_DATE_EPOCH` (to any value) at runtime disables DFLTCC entirely.
 
 DFLTCC does not support every single zlib-ng feature, in particular:
 
