@@ -231,7 +231,50 @@ Z_FORCEINLINE static uint32_t crc32_chorba_32768_nondestructive_sse41(uint32_t c
        *tail_bytes++ = 0;
     }
 
-    return chorba_small_tail(buf, i, len, (const chorba_word_t*)bitbuffer, SIZE_MAX, CHORBA_NO_CARRY);
+    __m128i next12 = z;
+    __m128i next34 = z;
+    __m128i next56 = z;
+
+    /* SSE4.1 rounds up to the last 72 bytes, where the scalar tail would need twice the XORs */
+    for (; (i + 72 < len); i += 32) {
+        __m128i in1in2, in3in4;
+        __m128i in1in2_, in3in4_;
+        __m128i ab1, ab2, ab3, ab4;
+        __m128i cd1, cd2, cd3, cd4;
+
+        READ_NEXT(input, i, in1in2, in3in4);
+        READ_NEXT(bitbuffer, i, in1in2_, in3in4_);
+
+        in1in2 = _mm_xor_si128(_mm_xor_si128(in1in2, in1in2_), next12);
+        in3in4 = _mm_xor_si128(in3in4, in3in4_);
+
+        NEXT_ROUND(in1in2, ab1, ab2, ab3, ab4);
+
+        __m128i a2_ = _mm_slli_si128(ab2, 8);
+        __m128i ab1_next34 = _mm_xor_si128(next34, ab1);
+        in3in4 = _mm_xor_si128(in3in4, ab1_next34);
+        in3in4 = _mm_xor_si128(a2_, in3in4);
+        NEXT_ROUND(in3in4, cd1, cd2, cd3, cd4);
+
+        __m128i b2c2 = _mm_alignr_epi8(cd2, ab2, 8);
+        __m128i a4_ = _mm_slli_si128(ab4, 8);
+        a4_ = _mm_xor_si128(b2c2, a4_);
+        next12 = _mm_xor_si128(ab3, a4_);
+        next12 = _mm_xor_si128(next12, cd1);
+
+        __m128i d2_ = _mm_srli_si128(cd2, 8);
+        __m128i b4c4 = _mm_alignr_epi8(cd4, ab4, 8);
+        next12 = _mm_xor_si128(next12, next56);
+        next34 = _mm_xor_si128(cd3, _mm_xor_si128(b4c4, d2_));
+        next56 = _mm_srli_si128(cd4, 8);
+    }
+
+    /* The carry lanes in memory are the words the tail takes, on either word width */
+    ALIGNED_(16) chorba_word_t carry[48 / sizeof(chorba_word_t)];
+    _mm_store_si128((__m128i*)carry, next12);
+    _mm_store_si128((__m128i*)carry + 1, next34);
+    _mm_store_si128((__m128i*)carry + 2, next56);
+    return chorba_small_tail(buf, i, len, (const chorba_word_t*)bitbuffer, SIZE_MAX, CHORBA_CARRY_FROM(carry));
 }
 
 Z_INTERNAL uint32_t crc32_chorba_sse41(uint32_t crc, const uint8_t *buf, size_t len) {
