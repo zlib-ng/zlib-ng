@@ -33,20 +33,16 @@ z_int32_t Z_EXPORT PREFIX(uncompress2)(unsigned char *dest, z_uintmax_t *destLen
     int err;
     const unsigned int max = (unsigned int)-1;
     z_size_t len, left;
-    unsigned char buf[1];    /* for detection of incomplete stream when *destLen == 0 */
+    unsigned char buf[1];    /* stands in for a NULL dest, since inflate() needs a non-NULL next_out */
 
     if (sourceLen == NULL || (*sourceLen > 0 && source == NULL) ||
         destLen == NULL || (*destLen > 0 && dest == NULL))
         return Z_STREAM_ERROR;
 
     len = *sourceLen;
-    if (*destLen) {
-        left = *destLen;
-        *destLen = 0;
-    } else {
-        left = 1;
+    left = *destLen;
+    if (left == 0 && dest == NULL)
         dest = buf;
-    }
 
     stream.next_in = (z_const unsigned char *)source;
     stream.avail_in = 0;
@@ -72,16 +68,19 @@ z_int32_t Z_EXPORT PREFIX(uncompress2)(unsigned char *dest, z_uintmax_t *destLen
         err = PREFIX(inflate)(&stream, Z_NO_FLUSH);
     } while (err == Z_OK);
 
-    *sourceLen -= len + stream.avail_in;
-    if (dest != buf)
-        *destLen = (z_size_t)stream.total_out;
-    else if (stream.total_out && err == Z_BUF_ERROR)
-        left = 1;
+    /* Set len and left to the unused input data and unused output space. Set
+       *sourceLen to the amount of input consumed. Set *destLen to the amount
+       of data produced. */
+    len += stream.avail_in;
+    left += stream.avail_out;
+    *sourceLen -= len;
+    *destLen -= left;
 
     PREFIX(inflateEnd)(&stream);
+    /* Z_BUF_ERROR with all of the input consumed means the stream is incomplete */
     return err == Z_STREAM_END ? Z_OK :
            err == Z_NEED_DICT ? Z_DATA_ERROR  :
-           err == Z_BUF_ERROR && left + stream.avail_out ? Z_DATA_ERROR :
+           err == Z_BUF_ERROR && len == 0 ? Z_DATA_ERROR :
            err;
 }
 
