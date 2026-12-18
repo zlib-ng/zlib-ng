@@ -23,6 +23,11 @@ file. It holds personal instructions and is not tracked by git.
 - `gtest_zlib` can be found in the root of the build directory.
 - Visual Studio generators place binaries in a configuration subdirectory such as `Release`.
 
+### Unit Tests
+
+- Prefer `EXPECT_*` over `ASSERT_*`, whose early return skips cleanup and trips static analysis.
+- Use `ASSERT_*` only when the test can't continue, such as on a `NULL` handle or bad descriptor.
+
 ## Benchmarking
 
 ### Building
