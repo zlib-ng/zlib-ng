@@ -1194,11 +1194,12 @@ TEST(inflate_api_errors, copy_null_arguments) {
 
 /* inflateCopy() when the copy's allocation fails:
  * - Z_MEM_ERROR is returned with no allocation performed;
+ * - the destination keeps the fields it had and its state pointer is cleared,
+ *   so it never aliases the source's state;
  * - the source stream remains fully usable afterwards.
  *
- * Note that inflateCopy() memcpys the whole source stream (allocators
- * included) before allocating, so the failing zone must be installed on the
- * source to take effect for the copy. */
+ * Note that inflateCopy() allocates through the source stream, so the failing
+ * zone must be installed there to take effect for the copy. */
 TEST(inflate_api_errors, copy_alloc_failure) {
     PREFIX3(stream) source = zeroed_stream();
     ASSERT_EQ(PREFIX(inflateInit2)(&source, MAX_WBITS), Z_OK);
@@ -1212,7 +1213,38 @@ TEST(inflate_api_errors, copy_alloc_failure) {
     PREFIX3(stream) dest = zeroed_stream();
     EXPECT_EQ(PREFIX(inflateCopy)(&dest, &source), Z_MEM_ERROR);
     EXPECT_EQ(zone.allocs, 0);
+    /* dest keeps the zeroed fields it started with, state included. */
+    EXPECT_TRUE(dest.state == nullptr);
+    EXPECT_TRUE(dest.zalloc == nullptr);
+    EXPECT_TRUE(dest.zfree == nullptr);
+    EXPECT_TRUE(dest.opaque == nullptr);
+    EXPECT_EQ(PREFIX(inflateEnd)(&dest), Z_STREAM_ERROR);
     EXPECT_EQ(PREFIX(inflateEnd)(&source), Z_OK);
+}
+
+/* inflateCopy() when the copy's allocation fails and the source is ended
+ * before the destination, which is the order a caller cleaning up after the
+ * failure takes:
+ * - ending the source releases the state a failed copy used to leave behind in
+ *   the destination;
+ * - the destination's state is NULL, so the state check in inflateEnd() reads
+ *   nothing from that released allocation. */
+TEST(inflate_api_errors, copy_alloc_failure_source_ended_first) {
+    PREFIX3(stream) source = zeroed_stream();
+    mem_zone zone;
+    memset(&zone, 0, sizeof(zone));
+    zone.fail_after = 1; /* the init allocation succeeds, the copy's fails */
+    install_zone(&source, &zone);
+    ASSERT_EQ(PREFIX(inflateInit2)(&source, MAX_WBITS), Z_OK);
+
+    PREFIX3(stream) dest = zeroed_stream();
+    ASSERT_EQ(PREFIX(inflateCopy)(&dest, &source), Z_MEM_ERROR);
+
+    EXPECT_EQ(PREFIX(inflateEnd)(&source), Z_OK);
+    EXPECT_EQ(zone.frees, 1);
+
+    EXPECT_TRUE(dest.state == nullptr);
+    EXPECT_EQ(PREFIX(inflateEnd)(&dest), Z_STREAM_ERROR);
 }
 
 /* ========================================================================== */

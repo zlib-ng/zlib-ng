@@ -1360,12 +1360,9 @@ TEST(deflate_api_errors, deflate_init_recover_after_alloc_failure) {
 /* zng_deflateCopy when the copy's allocation fails:
  * - Z_MEM_ERROR is returned and no extra allocation leaks (the source's
  *   init allocation is the only one);
- * - the destination is clobbered by the failed attempt: its fields, including
- *   a state pointer that aliases the source's, are copied over before the
- *   allocation is attempted;
- * - ending that failed destination is still rejected with Z_STREAM_ERROR, so
- *   the common "clean up after a failed copy" idiom cannot double-free the
- *   source's buffers;
+ * - the destination keeps the fields it had and its state pointer is cleared,
+ *   so it never aliases the source's state;
+ * - ending that failed destination is rejected with Z_STREAM_ERROR;
  * - the source stream is unaffected: it still compresses, ends with
  *   Z_DATA_ERROR (mid-stream), and releases exactly one allocation. */
 TEST(deflate_api_errors, deflate_copy_alloc_failure) {
@@ -1385,14 +1382,44 @@ TEST(deflate_api_errors, deflate_copy_alloc_failure) {
     /* The failed copy must not leak: only the one init allocation exists. */
     EXPECT_EQ(zone.allocs, 1);
     EXPECT_EQ(zone.frees, 0);
-    /* dest was clobbered before the allocation failed and now aliases source's
-     * state; ending it must be rejected so cleanup cannot double free. */
+    /* dest keeps the zeroed fields it started with, state included. */
+    EXPECT_TRUE(dest.state == nullptr);
+    EXPECT_TRUE(dest.zalloc == nullptr);
+    EXPECT_TRUE(dest.zfree == nullptr);
+    EXPECT_TRUE(dest.opaque == nullptr);
     EXPECT_EQ(PREFIX(deflateEnd)(&dest), Z_STREAM_ERROR);
 
     /* The source stream is unaffected and still works. */
     ASSERT_EQ(start_compression(&source), Z_OK);
     EXPECT_EQ(PREFIX(deflateEnd)(&source), Z_DATA_ERROR);
     EXPECT_EQ(zone.frees, 1);
+}
+
+/* zng_deflateCopy when the copy's allocation fails and the source is ended
+ * before the destination, which is the order a caller cleaning up after the
+ * failure takes:
+ * - ending the source releases the state a failed copy used to leave behind in
+ *   the destination;
+ * - the destination's state is NULL, so the state check in deflateEnd() reads
+ *   nothing from that released allocation. */
+TEST(deflate_api_errors, deflate_copy_alloc_failure_source_ended_first) {
+    PREFIX3(stream) source;
+    PREFIX3(stream) dest;
+    mem_zone zone;
+    memset(&source, 0, sizeof(source));
+    memset(&dest, 0, sizeof(dest));
+    memset(&zone, 0, sizeof(zone));
+    zone.fail_after = 1; /* the init allocation succeeds, the copy's fails */
+    install_zone(&source, &zone);
+
+    ASSERT_EQ(PREFIX(deflateInit)(&source, Z_DEFAULT_COMPRESSION), Z_OK);
+    ASSERT_EQ(PREFIX(deflateCopy)(&dest, &source), Z_MEM_ERROR);
+
+    EXPECT_EQ(PREFIX(deflateEnd)(&source), Z_OK);
+    EXPECT_EQ(zone.frees, 1);
+
+    EXPECT_TRUE(dest.state == nullptr);
+    EXPECT_EQ(PREFIX(deflateEnd)(&dest), Z_STREAM_ERROR);
 }
 
 /* Every deflate entry point on a stream whose initialization failed:
