@@ -18,6 +18,9 @@
 #ifdef _WIN32
 #  include <io.h>
 #endif
+#ifndef O_BINARY
+#  define O_BINARY 0
+#endif
 
 #include <gtest/gtest.h>
 
@@ -1093,6 +1096,49 @@ TEST(gzfile_api_errors, printf_output_too_large) {
     int errnum = Z_OK;
     PREFIX(gzerror)(file, &errnum);
     EXPECT_EQ(errnum, Z_OK);
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+    remove("gzapi_err_printf.gz");
+}
+
+/* gzprintf() after failed writes, each followed by gzclearerr():
+ * - a failed write can leave unconsumed input in the second half of the input buffer;
+ * - later calls must not format past that buffer into compressed output not yet written,
+ *   so the file reads back without a CRC error. */
+TEST(gzfile_api_errors, printf_after_failed_write) {
+    int out = open("gzapi_err_printf.gz", O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, 0600);
+    ASSERT_GE(out, 0);
+    int bad = open("gzapi_err_printf.gz", O_RDONLY | O_BINARY);  /* writes to it fail */
+    ASSERT_GE(bad, 0);
+    int fd = dup(out);
+    ASSERT_GE(fd, 0);
+    gzFile file = PREFIX(gzdopen)(fd, "wb0");
+    ASSERT_NE(file, (gzFile)NULL);
+    EXPECT_EQ(PREFIX(gzbuffer)(file, 131072), 0);  /* a 64 KB half would fit in level 0's window */
+
+    EXPECT_EQ(PREFIX(gzprintf)(file, "%*s", 65536, ""), 65536);
+    EXPECT_EQ(PREFIX(gzflush)(file, Z_SYNC_FLUSH), Z_OK);  /* leaves the output buffer half full */
+    EXPECT_GE(dup2(bad, fd), 0);
+    int failed = 0;
+    for (int i = 0; i < 3; i++) {
+        if (PREFIX(gzprintf)(file, "%*s", 78643, "") < 0)
+            failed++;
+        PREFIX(gzclearerr)(file);
+    }
+    EXPECT_GT(failed, 0);
+    EXPECT_GE(dup2(out, fd), 0);
+    EXPECT_EQ(PREFIX(gzprintf)(file, "x"), 1);
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+    close(bad);
+    close(out);
+
+    file = PREFIX(gzopen)("gzapi_err_printf.gz", "rb");
+    ASSERT_NE(file, (gzFile)NULL);
+    char buf[4096], last = 0;
+    int len;
+    while ((len = PREFIX(gzread)(file, buf, (unsigned)sizeof(buf))) > 0)
+        last = buf[len - 1];
+    EXPECT_EQ(len, 0);
+    EXPECT_EQ(last, 'x');
     EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
     remove("gzapi_err_printf.gz");
 }
