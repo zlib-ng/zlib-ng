@@ -173,9 +173,10 @@ typedef unsigned bits_t;
 #define COMBINE_OP(extra, code_bits) \
     ((unsigned char)((extra) & 16 ? (code_bits) | 16 : (extra)))
 
-/* Build combined bits field: code_bits + extra_bits from extra's low nibble */
+/* Build combined bits field: code_bits + extra_bits from extra's low nibble for len/dist codes,
+   else code_bits alone, so that an invalid code is reported once its own bits are available */
 #define COMBINE_BITS(code_bits, extra) \
-    ((unsigned char)((code_bits) + ((extra) & 15)))
+    ((unsigned char)((extra) & 16 ? (code_bits) + ((extra) & 15) : (code_bits)))
 
 /* Trace macros for debugging */
 #define TRACE_LITERAL(val) \
