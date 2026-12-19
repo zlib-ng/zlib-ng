@@ -38,10 +38,10 @@
  * header uses today, so gates such as "#if ZLIB_VERNUM >= 0x1280" behave as
  * they do there. */
 #define ZLIB_VERSION ZLIBNG_VERSION
-#define ZLIB_VERNUM 0x132f
+#define ZLIB_VERNUM 0x140f
 #define ZLIB_VER_MAJOR 1
-#define ZLIB_VER_MINOR 3
-#define ZLIB_VER_REVISION 2
+#define ZLIB_VER_MINOR 4
+#define ZLIB_VER_REVISION 0
 #define ZLIB_VER_SUBREVISION 15    /* 15=fork (0xf), as in zlib.h.in */
 
 /* Type aliases */
