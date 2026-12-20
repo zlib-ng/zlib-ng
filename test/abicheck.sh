@@ -67,9 +67,9 @@ done
 # Choose reference repo and commit
 if test "$suffix" = ""
 then
-  # Reference is zlib 1.3.2.
+  # Reference is zlib 1.4.0.
   ABI_GIT_REPO=https://github.com/madler/zlib.git
-  ABI_GIT_COMMIT=da607da739fa6047df13e66a2af6b8bec7c2a498
+  ABI_GIT_COMMIT=99623ef7097352da7993ba614161fd6a311e046e
 else
   # Reference is zlib-ng 2.1.2
   ABI_GIT_REPO=https://github.com/zlib-ng/zlib-ng.git
