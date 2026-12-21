@@ -540,6 +540,25 @@ TEST(gzfile_api_errors, fread_null_file) {
     EXPECT_EQ(PREFIX(gzfread)(buf, 1, 16, NULL), 0u);
 }
 
+/* gzfread() with a NULL buffer and nonzero item count:
+ * - the call is rejected with 0 instead of writing through the NULL pointer;
+ * - a NULL buffer with zero items is accepted (nothing is written to it);
+ * - the descriptor remains usable for subsequent reads. */
+TEST(gzfile_api_errors, fread_null_buf) {
+    const uint8_t data[5] = {'h', 'e', 'l', 'l', 'o'};
+    ASSERT_TRUE(write_gzip_file("gzapi_err_read.gz", data, sizeof(data)));
+
+    gzFile file = PREFIX(gzopen)("gzapi_err_read.gz", "rb");
+    ASSERT_NE(file, (gzFile)NULL);
+    EXPECT_EQ(PREFIX(gzfread)(NULL, 1, 10, file), 0u);
+    EXPECT_EQ(PREFIX(gzfread)(NULL, 1, 0, file), 0u);
+    uint8_t buf[16];
+    EXPECT_EQ(PREFIX(gzfread)(buf, 1, sizeof(buf), file), 5u);
+    EXPECT_EQ(memcmp(buf, data, sizeof(data)), 0);
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+    remove("gzapi_err_read.gz");
+}
+
 /* gzfread() with size * nitems overflowing size_t:
  * - the call is rejected with 0 and Z_STREAM_ERROR. */
 TEST(gzfile_api_errors, fread_overflow) {
@@ -969,6 +988,25 @@ TEST(gzfile_api_errors, fwrite_zero_size) {
 TEST(gzfile_api_errors, fwrite_null_file) {
     const uint8_t data[5] = {'h', 'e', 'l', 'l', 'o'};
     EXPECT_EQ(PREFIX(gzfwrite)(data, 1, 5, NULL), 0u);
+}
+
+/* gzfwrite() with a NULL buffer and nonzero item count:
+ * - the call is rejected with 0 instead of reading through the NULL pointer;
+ * - a NULL buffer with zero items is accepted (nothing is read from it);
+ * - the descriptor remains usable for subsequent writes. */
+TEST(gzfile_api_errors, fwrite_null_buf) {
+    const uint8_t data[5] = {'h', 'e', 'l', 'l', 'o'};
+    ASSERT_TRUE(write_gzip_file("gzapi_err_write.gz", data, sizeof(data)));
+
+    gzFile file = PREFIX(gzopen)("gzapi_err_write.gz", "wb");
+    ASSERT_NE(file, (gzFile)NULL);
+    EXPECT_EQ(PREFIX(gztell)(file), 0);
+    EXPECT_EQ(PREFIX(gzfwrite)(NULL, 1, 10, file), 0u);
+    EXPECT_EQ(PREFIX(gzfwrite)(NULL, 1, 0, file), 0u);
+    EXPECT_EQ(PREFIX(gztell)(file), 0);
+    EXPECT_EQ(PREFIX(gzfwrite)(data, 1, sizeof(data), file), sizeof(data));
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+    remove("gzapi_err_write.gz");
 }
 
 /* gzfwrite() with size * nitems overflowing size_t:
