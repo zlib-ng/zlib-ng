@@ -391,6 +391,9 @@ size_t Z_EXPORT PREFIX(gzfread)(void *buf, size_t size, size_t nitems, gzFile fi
     /* get internal structure */
     if (file == NULL)
         return 0;
+    /* reject a NULL buffer with nonzero item count before it is written to */
+    if (buf == NULL && nitems != 0)
+        return 0;
     state = (gz_state *)file;
 
     /* check that we're reading and that there's no (serious) error */
