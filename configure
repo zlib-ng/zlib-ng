@@ -137,7 +137,6 @@ pmulleor3flag=
 neonflag=
 neondotprodflag=
 rvvflag=
-rvvzbcflag=
 zbcflag=
 # We need to set defaults so we can test if either RVV or ZBC or both are disabled
 HAVE_RVV_INTRIN=0
@@ -1896,7 +1895,6 @@ EOF
     if [ -n "$rvvflag" ] && try ${CC} ${CFLAGS} ${rvvflag} $test.c; then
         echo "Checking for RISC-V Vector intrinsics ... Yes." | tee -a configure.log
         HAVE_RVV_INTRIN=1
-        rvvzbcflag="${rvvflag}"
     else
         echo "Checking for RISC-V Vector intrinsics ... No." | tee -a configure.log
         HAVE_RVV_INTRIN=0
@@ -1910,11 +1908,6 @@ EOF
     if try $CC -c $CFLAGS -march=rv64gc_zbc $test.c; then
         echo "Check whether -march=rv64gc_zbc works ... Yes." | tee -a configure.log
         zbcflag="-march=rv64gc_zbc"
-        if test $buildrvv -eq 1 -a "$HAVE_RVV_INTRIN" -eq 1; then
-            rvvzbcflag="${rvvflag}_zbc"
-        else
-            rvvzbcflag="${zbcflag}"
-        fi
     else
         echo "Check whether -march=rv64gc_zbc works ... No." | tee -a configure.log
         zbcflag=""
@@ -2718,7 +2711,6 @@ sed < $SRCDIR/$ARCHDIR/Makefile.in "
 /^S390VXFLAG *=/s#=.*#=$s390vxflag#
 /^PPCFLAGS *=/s#=.*#=$vmxflag#
 /^RVVFLAG *=/s#=.*#=$rvvflag#
-/^RVVZBCFLAG *=/s#=.*#=$rvvzbcflag#
 /^ZBCFLAG *=/s#=.*#=$zbcflag#
 /^LSXFLAG *=/s#=.*#=$lsxflag#
 /^LASXFLAG *=/s#=.*#=$lasxflag#
