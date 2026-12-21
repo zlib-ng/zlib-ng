@@ -219,6 +219,23 @@ static Z_CHUNKCOPY_SAFE_INLINE uint8_t* chunkcopy_safe(uint8_t *out, uint8_t *fr
 
     /* For all cases without overlap, memcpy is ideal */
     if (!(olap_src || olap_dst)) {
+        if (len >= 16 && len <= 32) {           /* most matches: two fixed copies cost less than a call */
+            memcpy(out, from, 16);
+            memcpy(out + len - 16, from + len - 16, 16);
+            return out + len;
+        }
+        if (len >= 8 && len < 16) {
+            memcpy(out, from, 8);
+            memcpy(out + len - 8, from + len - 8, 8);
+            return out + len;
+        }
+        if (len >= 3 && len < 8) {
+            memcpy(out, from, 2);
+            memcpy(out + 2, from + 2, 1);
+            if (len >= 4)
+                memcpy(out + len - 4, from + len - 4, 4);
+            return out + len;
+        }
         memcpy(out, from, len);
         return out + len;
     }
