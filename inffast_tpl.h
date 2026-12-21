@@ -155,6 +155,13 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
        of feeding it. */
     REFILL();
 
+#if defined(USE_SAFE_MODE) && !defined(HAVE_MASKED_READWRITE)
+    /* inflateBack() keeps its window right after out, so only inflate() may write past a match */
+    unsigned char *room = beg == window || safe - out < 32 ? NULL : safe - 31;
+#  define COPY_SAFE(from, n) (out = LIKELY((n) <= 32 && out < room && (uintptr_t)out - (uintptr_t)(from) >= 32) \
+        ? (memcpy(out, (from), 32), out + (n)) : chunkcopy_safe(out, (from), (n), safe))
+#endif
+
     /* decode literals and length/distances until end-of-block or not enough
        input data or output space */
     do {
@@ -289,8 +296,8 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                         out = CHUNKCOPY_SAFE(out, from, op, safe);
                         out = CHUNKCOPY_SAFE(out, out - dist, len, safe);
 #else
-                        out = chunkcopy_safe(out, from, op, safe);
-                        out = chunkcopy_safe(out, out - dist, len, safe);
+                        COPY_SAFE(from, op);
+                        COPY_SAFE(out - dist, len);
 #endif
                     } else {
 #ifndef USE_SAFE_MODE
@@ -300,7 +307,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #elif defined(HAVE_MASKED_READWRITE)
                         out = CHUNKCOPY_SAFE(out, from, len, safe);
 #else
-                        out = chunkcopy_safe(out, from, len, safe);
+                        COPY_SAFE(from, len);
 #endif
                     }
                 } else {
@@ -322,7 +329,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #elif defined(HAVE_MASKED_READWRITE)
                     out = CHUNKCOPY_SAFE(out, out - dist, len, safe);
 #else
-                    out = chunkcopy_safe(out, out - dist, len, safe);
+                    COPY_SAFE(out - dist, len);
 #endif
                 }
             } else if (UNLIKELY((op & 64) == 0)) {          /* 2nd level distance code */
@@ -384,6 +391,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #undef INFLATE_FAST
 #undef DISPATCH_WIDE
 #undef USE_WIDE_COPY
+#undef COPY_SAFE
 
 /* The chunkset macros are shared by every instantiation, so they can only be
    released once the safe one, which is emitted last, has been emitted. */
