@@ -197,7 +197,6 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
     unsigned min, max;            /* minimum and maximum code lengths */
     unsigned root;                /* number of index bits for root table */
     unsigned curr;                /* number of index bits for current table */
-    unsigned drop;                /* code bits to drop for sub-table */
     int left;                     /* number of prefix codes available */
     unsigned used;                /* code entries in table used */
     uint16_t rhuff;               /* Reversed huffman code */
@@ -295,23 +294,23 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
         if (lens[sym] != 0) work[offs[lens[sym]]++] = (uint16_t)sym;
 
     /*
-       Create and fill in decoding tables.  In this loop, the table being
-       filled is at next and has curr index bits.  The code being used is huff
-       with length len.  That code is converted to an index by dropping drop
-       bits off of the bottom.  For codes where len is less than drop + curr,
-       those top drop + curr - len bits are incremented through all values to
-       fill the table with replicated entries.
+       Create and fill in decoding tables.  The code being used is huff with
+       length len, and the table being filled is at next and has curr index
+       bits.
 
-       root is the number of index bits for the root table.  When len exceeds
-       root, sub-tables are created pointed to by the root entry with an index
-       of the low root bits of huff.  This is saved in low to check for when a
-       new sub-table should be started.  drop is zero when the root table is
-       being filled, and drop is root when sub-tables are being filled.
+       root is the number of index bits for the root table.  Codes of up to
+       root bits go in the root table, with huff as their index.  When len
+       exceeds root, sub-tables are created pointed to by the root entry with
+       an index of the low root bits of huff.  This is saved in low to check
+       for when a new sub-table should be started.  The index in a sub-table is
+       huff without its low root bits.  For codes where len is less than
+       root + curr, those top root + curr - len bits are incremented through
+       all values to fill the sub-table with replicated entries.
 
        When a new sub-table is needed, it is necessary to look ahead in the
        code lengths to determine what size sub-table is needed.  The length
        counts are used for this, and so count[] is decremented as codes are
-       entered in the tables.
+       entered in the sub-tables.
 
        used keeps track of how many table entries have been allocated from the
        provided *table space.  It is checked for LENS and DIST tables against
@@ -319,10 +318,10 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
        the initial root table size constants.  See the comments in inftrees.h
        for more information.
 
-       sym increments through all symbols, and the loop terminates when
-       all codes of length max, i.e. all codes, have been processed.  This
-       routine permits incomplete codes, so another loop after this one fills
-       in the rest of the decoding tables with invalid code markers.
+       sym increments through all symbols, and the loops terminate when all
+       codes of length max, i.e. all codes, have been processed.  This routine
+       permits incomplete codes, so the code after the loops fills in the rest
+       of the decoding tables with invalid code markers.
      */
 
     /* code_entry() and the fill below handle each entry as a single uint32_t. */
@@ -338,7 +337,6 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
     len = min;                  /* starting code length */
     next = *table;              /* current table to fill in */
     curr = root;                /* current table index bits */
-    drop = 0;                   /* current bits to drop from code for index */
     low = (unsigned)(-1);       /* trigger new sub-table when len > root */
     used = 1U << root;          /* use root table entries */
     mask = used - 1;            /* mask for comparing low */
@@ -348,16 +346,57 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
         (type == DISTS && used > ENOUGH_DISTS))
         return 1;
 
-    /* process all codes and make table entries */
-    for (;;) {
-        /* replicate for those indices with low len bits equal to huff */
-        incr = 1U << (len - drop);
-        fill = 1U << curr;
-        min = fill;                 /* save offset to next table */
-        {
-            uint32_t entry = code_entry(&tmpl[work[sym]], len - drop);
-            code *base_ptr = next + (huff >> drop);
-            unsigned step4 = incr << 2;
+    /* Codes of up to root bits go in the root table once each. Copying the table so far to its upper half
+       after each length repeats those entries for the next one. */
+    for (; len <= root; len++) {
+        for (unsigned n = count[len]; n > 0; n--) {
+            zng_memwrite_4(&next[huff], code_entry(&tmpl[work[sym++]], len));
+            /* backwards increment the len-bit code huff */
+            rhuff = (uint16_t)(rhuff + (0x8000u >> (len - 1)));
+            huff = zng_bitreverse16(rhuff);
+        }
+        if (len < root)
+            memcpy(next + ((size_t)1 << len), next, sizeof(code) << len);
+    }
+
+    /* Longer codes go in sub-tables */
+    for (; len <= max; len++) {
+        for (; count[len] > 0; count[len]--) {
+            /* create new sub-table if needed */
+            if ((huff & mask) != low) {
+                /* increment past last table */
+                next += (size_t)1 << curr;
+
+                /* determine length of next table */
+                curr = len - root;
+                left = (int)(1 << curr);
+                while (curr + root < max) {
+                    left -= count[curr + root];
+                    if (left <= 0)
+                        break;
+                    curr++;
+                    left <<= 1;
+                }
+
+                /* check for enough space */
+                used += 1U << curr;
+                if ((type == LENS && used > ENOUGH_LENS) || (type == DISTS && used > ENOUGH_DISTS))
+                    return 1;
+
+                /* point entry in root table to sub-table */
+                low = huff & mask;
+                (*table)[low].op = (unsigned char)curr;
+                (*table)[low].bits = (unsigned char)root;
+                (*table)[low].val = (uint16_t)(next - *table);
+            }
+
+            /* replicate for those indices with low len bits equal to huff */
+            uint32_t entry = code_entry(&tmpl[work[sym++]], len - root);
+            code *base_ptr = next + (huff >> root);
+            unsigned step4;
+            incr = 1U << (len - root);
+            fill = 1U << curr;
+            step4 = incr << 2;
             /* Unroll by four so the slot addresses are independent. */
             while (fill >= step4) {
                 zng_memwrite_4(&base_ptr[fill - 1 * incr], entry);
@@ -370,50 +409,10 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
                 fill -= incr;
                 zng_memwrite_4(&base_ptr[fill], entry);
             }
-        }
 
-        /* backwards increment the len-bit code huff */
-        rhuff = (uint16_t)(rhuff + (0x8000u >> (len - 1)));
-        huff = zng_bitreverse16(rhuff);
-
-        /* go to next symbol, update count, len */
-        sym++;
-        if (--(count[len]) == 0) {
-            if (len == max)
-                break;
-            len = lens[work[sym]];
-        }
-
-        /* create new sub-table if needed */
-        if (len > root && (huff & mask) != low) {
-            /* if first time, transition to sub-tables */
-            if (drop == 0)
-                drop = root;
-
-            /* increment past last table */
-            next += min;            /* here min is 1 << curr */
-
-            /* determine length of next table */
-            curr = len - drop;
-            left = (int)(1 << curr);
-            while (curr + drop < max) {
-                left -= count[curr + drop];
-                if (left <= 0)
-                    break;
-                curr++;
-                left <<= 1;
-            }
-
-            /* check for enough space */
-            used += 1U << curr;
-            if ((type == LENS && used > ENOUGH_LENS) || (type == DISTS && used > ENOUGH_DISTS))
-                return 1;
-
-            /* point entry in root table to sub-table */
-            low = huff & mask;
-            (*table)[low].op = (unsigned char)curr;
-            (*table)[low].bits = (unsigned char)root;
-            (*table)[low].val = (uint16_t)(next - *table);
+            /* backwards increment the len-bit code huff */
+            rhuff = (uint16_t)(rhuff + (0x8000u >> (len - 1)));
+            huff = zng_bitreverse16(rhuff);
         }
     }
 
@@ -422,7 +421,7 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
        maximum code length that was allowed to get this far is one bit) */
     if (UNLIKELY(huff != 0)) {
         here.op = (unsigned char)64;            /* invalid code marker */
-        here.bits = (unsigned char)(len - drop);
+        here.bits = (unsigned char)max;
         here.val = (uint16_t)0;
         next[huff] = here;
     }
