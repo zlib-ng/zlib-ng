@@ -146,3 +146,108 @@ TEST(inflate, enough_dists) {
     append(dist_lens, 4, 15);
     inflate_tables(litlen_lens, dist_lens);
 }
+
+/* Begin a final dynamic block with 257 literal/length codes and one distance code.
+   Code length symbols 0, 3, 16, 17, 18 have canonical codes 00, 01, 10, 110, 111. */
+static bit_writer repeat_header() {
+    static const int order[CODELEN_COUNT] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
+    bit_writer bw;
+    bw.put(5, 3);                   /* final dynamic block */
+    bw.put(0, 10);                  /* HLIT and HDIST */
+    bw.put(CODELEN_COUNT - 4, 4);   /* HCLEN */
+    for (int sym : order)
+        bw.put(sym == 17 || sym == 18 ? 3 : sym == 0 || sym == 3 || sym == 16 ? 2 : 0, 3);
+    return bw;
+}
+
+TEST(inflate, codelens_refill_preserves_block_boundary) {
+#ifdef S390_DFLTCC_INFLATE
+    GTEST_SKIP() << "DFLTCC can decode the block in hardware";
+#endif
+    bit_writer bw = repeat_header();
+    bw.put_code(1, 2);             /* literal 0 has length 3 */
+    bw.put_code(2, 2);             /* symbol 16: six more codes of length 3 */
+    bw.put(3, 2);
+    bw.put_code(7, 3);             /* symbol 18: 138 zero lengths */
+    bw.put(127, 7);
+    bw.put_code(7, 3);             /* symbol 18: 108 zero lengths */
+    bw.put(97, 7);
+    bw.put_code(6, 3);             /* symbol 17: three zero lengths */
+    bw.put(0, 3);
+    bw.put_code(1, 2);             /* end-of-block symbol has length 3 */
+    bw.put_code(0, 2);             /* no distance codes */
+    const size_t header_bytes = bw.bytes.size();
+    const int header_unused_bits = (8 - bw.used) & 7;
+    bw.put_code(6, 3);             /* decode literal 6 from the repeated lengths */
+    bw.put_code(7, 3);             /* end of block */
+    const size_t stream_bytes = bw.bytes.size();
+    bw.bytes.insert(bw.bytes.end(), 16, 0xa5);
+
+    /* Split at each header byte, then supply everything in one call to hit the wide refill. */
+    for (size_t split = 1; split <= header_bytes + 1; split++) {
+        SCOPED_TRACE(split);
+        const size_t first = split <= header_bytes ? split : bw.bytes.size();
+        uint8_t out[8] = {};
+        PREFIX3(stream) strm = {};
+        ASSERT_EQ(PREFIX(inflateInit2)(&strm, -MAX_WBITS), Z_OK);
+        strm.next_in = bw.bytes.data();
+        strm.avail_in = (uint32_t)first;
+        strm.next_out = out;
+        strm.avail_out = sizeof(out);
+
+        int err = PREFIX(inflate)(&strm, Z_TREES);
+        EXPECT_EQ(err, Z_OK);
+        if ((strm.data_type & 256) == 0) {
+            strm.avail_in += (uint32_t)(bw.bytes.size() - first);
+            err = PREFIX(inflate)(&strm, Z_TREES);
+            EXPECT_EQ(err, Z_OK);
+        }
+        EXPECT_NE(strm.data_type & 256, 0);
+        EXPECT_EQ(strm.data_type & 63, header_unused_bits);
+        EXPECT_EQ(strm.total_in, header_bytes);
+        EXPECT_EQ(strm.next_in, bw.bytes.data() + header_bytes);
+        EXPECT_EQ(strm.total_out, 0U);
+
+        strm.avail_in = (uint32_t)(bw.bytes.data() + bw.bytes.size() - strm.next_in);
+        EXPECT_EQ(PREFIX(inflate)(&strm, Z_FINISH), Z_STREAM_END);
+        EXPECT_EQ(strm.total_out, 1U);
+        EXPECT_EQ(out[0], 6);
+        EXPECT_EQ(strm.total_in, stream_bytes);
+        EXPECT_EQ(strm.next_in, bw.bytes.data() + stream_bytes);
+        EXPECT_EQ(strm.avail_in, bw.bytes.size() - stream_bytes);
+        EXPECT_EQ(PREFIX(inflateEnd)(&strm), Z_OK);
+    }
+}
+
+TEST(inflate, codelens_refill_rejects_invalid_repeats) {
+#ifdef S390_DFLTCC_INFLATE
+    GTEST_SKIP() << "DFLTCC can decode the block in hardware";
+#endif
+    for (bool overruns_lengths : {false, true}) {
+        SCOPED_TRACE(overruns_lengths);
+        bit_writer bw = repeat_header();
+        if (overruns_lengths) {
+            for (int rep = 0; rep < 2; rep++) {
+                bw.put_code(7, 3); /* two runs of 138 zeros exceed the 258 slots */
+                bw.put(127, 7);
+            }
+        } else {
+            bw.put_code(2, 2);     /* symbol 16 with no previous length */
+            bw.put(0, 2);
+        }
+        const size_t header_bytes = bw.bytes.size();
+        bw.bytes.insert(bw.bytes.end(), 16, 0xa5);
+        uint8_t out[8] = {};
+        PREFIX3(stream) strm = {};
+        ASSERT_EQ(PREFIX(inflateInit2)(&strm, -MAX_WBITS), Z_OK);
+        strm.next_in = bw.bytes.data();
+        strm.avail_in = (uint32_t)bw.bytes.size();
+        strm.next_out = out;
+        strm.avail_out = sizeof(out);
+        EXPECT_EQ(PREFIX(inflate)(&strm, Z_NO_FLUSH), Z_DATA_ERROR);
+        EXPECT_STREQ(strm.msg, "invalid bit length repeat");
+        EXPECT_EQ(strm.total_out, 0U);
+        EXPECT_LE(strm.total_in, header_bytes);
+        EXPECT_EQ(PREFIX(inflateEnd)(&strm), Z_OK);
+    }
+}
