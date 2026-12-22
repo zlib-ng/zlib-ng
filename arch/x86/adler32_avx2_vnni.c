@@ -133,17 +133,18 @@ rempeel:
         vs3 = _mm256_slli_epi32(vs3, 5);
         vs2a = _mm256_add_epi32(vs2a, vs3);
 
-        adler0 = (adler0 + partial_hsum256(vs1a)) % BASE;
-        adler1 = (adler1 + hsum256(vs2a)) % BASE;
+        adler0 += partial_hsum256(vs1a);
+        adler1 += hsum256(vs2a);
+        /* The tail reduces the last block */
+        if (len < 16)
+            goto rempeel;
+
+        adler0 %= BASE;
+        adler1 %= BASE;
     }
 
     adler = adler0 | (adler1 << 16);
-
-    if (len) {
-        goto rempeel;
-    }
-
-    return adler;
+    goto rempeel;
 }
 
 /* There's a data dependency bubble to pop here to maximize throughput but I haven't been able to quite factor
