@@ -46,10 +46,10 @@ Z_INTERNAL uint32_t adler32_msa(uint32_t adler, const unsigned char *buf, size_t
     adler &= 0xffff;
     /* in case user likes doing a byte at a time, keep it fast */
     if (UNLIKELY(len == 1))
-        return adler32_copy_tail(adler, NULL, buf, 1, sum2, 1, 1, 0);
+        return adler32_copy_tail(adler, NULL, buf, 1, sum2, 1, 0);
     /* in case short lengths are provided, keep it somewhat fast */
     if (UNLIKELY(len < 16))
-        return adler32_copy_tail(adler, NULL, buf, len, sum2, 1, 15, 0);
+        return adler32_copy_tail(adler, NULL, buf, len, sum2, 15, 0);
 
     pair[0] = adler;
     pair[1] = sum2;
@@ -84,7 +84,7 @@ Z_INTERNAL uint32_t adler32_msa(uint32_t adler, const unsigned char *buf, size_t
         n = NMAX - (len & 15);
     }
     /* Process tail (len < 16).  */
-    return adler32_copy_tail(pair[0], NULL, buf, len, pair[1], 1, 15, 0);
+    return adler32_copy_tail(pair[0], NULL, buf, len, pair[1], 15, 0);
 }
 
 /* MSA stores can have higher latency than optimized memcpy */

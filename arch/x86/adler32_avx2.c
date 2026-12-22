@@ -25,7 +25,7 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
 
 rem_peel:
     if (len < 16) {
-        return adler32_copy_tail(adler0, dst, src, len, adler1, 1, 15, COPY);
+        return adler32_copy_tail(adler0, dst, src, len, adler1, 15, COPY);
     } else if (len < 32) {
 #ifdef __clang__
         /* Clang 17+ omits vzeroupper here: https://github.com/llvm/llvm-project/issues/251253 */

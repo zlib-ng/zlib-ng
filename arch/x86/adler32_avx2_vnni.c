@@ -23,7 +23,7 @@ Z_INTERNAL uint32_t adler32_avx2_vnni(uint32_t adler, const uint8_t *src, size_t
 
 rempeel:
     if (len < 16) {
-        return adler32_copy_tail(adler0, NULL, src, len, adler1, 1, 15, 0);
+        return adler32_copy_tail(adler0, NULL, src, len, adler1, 15, 0);
     } else if (len < 32) {
 #ifdef __clang__
         /* Clang 17+ omits vzeroupper here: https://github.com/llvm/llvm-project/issues/251253 */
@@ -159,7 +159,7 @@ Z_INTERNAL uint32_t adler32_copy_avx2_vnni(uint32_t adler, uint8_t *dst, const u
 
 rem_peel_copy:
     if (len < 16) {
-        return adler32_copy_tail(adler0, dst, src, len, adler1, 1, 15, 1);
+        return adler32_copy_tail(adler0, dst, src, len, adler1, 15, 1);
     } else if (len < 32) {
         return adler32_copy_sse42(adler, dst, src, len);
     }

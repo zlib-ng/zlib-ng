@@ -106,11 +106,11 @@ Z_INTERNAL uint32_t adler32_vmx(uint32_t adler, const uint8_t *buf, size_t len) 
 
     /* in case user likes doing a byte at a time, keep it fast */
     if (UNLIKELY(len == 1))
-        return adler32_copy_tail(adler, NULL, buf, 1, sum2, 1, 1, 0);
+        return adler32_copy_tail(adler, NULL, buf, 1, sum2, 1, 0);
 
     /* in case short lengths are provided, keep it somewhat fast */
     if (UNLIKELY(len < 16))
-        return adler32_copy_tail(adler, NULL, buf, len, sum2, 1, 15, 0);
+        return adler32_copy_tail(adler, NULL, buf, len, sum2, 15, 0);
 
     uint32_t pair[2];
     uint32_t sums[4] ALIGNED_(16);
@@ -153,7 +153,7 @@ Z_INTERNAL uint32_t adler32_vmx(uint32_t adler, const uint8_t *buf, size_t len) 
     }
 
     /* Process tail (len < 16).  */
-    return adler32_copy_tail(pair[0], NULL, buf, len, pair[1], 1, 15, 0);
+    return adler32_copy_tail(pair[0], NULL, buf, len, pair[1], 15, 0);
 }
 
 /* VMX stores can have higher latency than optimized memcpy */
