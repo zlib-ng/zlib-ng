@@ -169,15 +169,6 @@ typedef unsigned bits_t;
 #define EXTRA_BITS(old, here, op) \
     ((old & (((uint64_t)1 << here.bits) - 1)) >> (op & MAX_BITS))
 
-/* Build combined op field: preserves extra if not len/dist, else combines with code_bits */
-#define COMBINE_OP(extra, code_bits) \
-    ((unsigned char)((extra) & 16 ? (code_bits) | 16 : (extra)))
-
-/* Build combined bits field: code_bits + extra_bits from extra's low nibble for len/dist codes,
-   else code_bits alone, so that an invalid code is reported once its own bits are available */
-#define COMBINE_BITS(code_bits, extra) \
-    ((unsigned char)((extra) & 16 ? (code_bits) + ((extra) & 15) : (code_bits)))
-
 /* Trace macros for debugging */
 #define TRACE_LITERAL(val) \
     Tracevv((stderr, val >= 0x20 && val < 0x7f ? \
