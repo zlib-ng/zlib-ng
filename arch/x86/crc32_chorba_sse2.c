@@ -39,6 +39,14 @@
         next56 = RSHIFT_QWORD(cd4); \
     } while (0)
 
+#define STORE4(out0, out1, out2, out3, out) \
+    do { \
+        _mm_store_si128(out++, out0); \
+        _mm_store_si128(out++, out1); \
+        _mm_store_si128(out++, out2); \
+        _mm_store_si128(out++, out3); \
+    } while (0)
+
 Z_INTERNAL uint32_t chorba_small_nondestructive_sse2(uint32_t crc, const uint8_t *buf, size_t len) {
     /* The calling function ensured that this is aligned correctly */
     const uint64_t* input = (const uint64_t*)buf;
@@ -298,8 +306,7 @@ static Z_NOINLINE uint32_t chorba_medium_nondestructive_sse2(uint32_t crc, const
     ALIGNED_(16) uint64_t bitbuffer[CHORBA_SLIDE_WORDS + 8];
     ALIGNED_(16) uint64_t last[2];
     __m128i prev = _mm_setzero_si128();
-    size_t base = 0;   /* stream word at the front of the buffer */
-    size_t w = 0;      /* buffer word of the current block */
+    size_t w = 0;  /* buffer word of the current block */
     size_t i = 0;
 
     /* Words below 300 are folded into before any block stores them, words from 300 are stored first */
@@ -309,7 +316,6 @@ static Z_NOINLINE uint32_t chorba_medium_nondestructive_sse2(uint32_t crc, const
     for (; i + 300*8+64 < len; i += 64, w += 8) {
         if (w + 300 + 8 > CHORBA_SLIDE_WORDS) {
             memcpy(bitbuffer, bitbuffer + w, 300 * sizeof(uint64_t));
-            base += w;
             w = 0;
         }
         const uint64_t *in = input + i / sizeof(uint64_t);
@@ -348,13 +354,27 @@ static Z_NOINLINE uint32_t chorba_medium_nondestructive_sse2(uint32_t crc, const
     bitbuffer[w + 182] ^= last[1];
     bitbuffer[w + 210] ^= last[1];
 
-    /* The tail reads the words past the last block's store */
-    memset(bitbuffer + w + 300, 0, len - (300*8 + i));
+    __m128i zero = _mm_setzero_si128();
+    __m128i *tail = (__m128i*)(bitbuffer + w + 300);
+    STORE4(zero, zero, zero, zero, tail);
 
-    /* The tail counts the stream from the word at the front of the buffer */
-    buf += base * sizeof(uint64_t);
-    return chorba_buffered_tail(buf, i - base * sizeof(uint64_t), len - base * sizeof(uint64_t),
-                                (const chorba_word_t*)bitbuffer, SIZE_MAX);
+    __m128i *out = (__m128i*)(bitbuffer + w);
+    const __m128i *in = (const __m128i*)(buf + i);
+    size_t rem = len - i;
+    size_t j = 0;
+
+    for (; j + 16 <= rem; j += 16) {
+        _mm_store_si128(out, _mm_xor_si128(
+            _mm_load_si128(out), _mm_load_si128(in++)));
+        ++out;
+    }
+
+    uint8_t *bytes = (uint8_t*)(bitbuffer + w);
+    for (; j < rem; ++j)
+        bytes[j] ^= buf[i + j];
+
+    return chorba_small_nondestructive_sse2(
+        UINT32_MAX, bytes, rem);
 }
 
 Z_INTERNAL uint32_t crc32_chorba_sse2(uint32_t crc, const uint8_t *buf, size_t len) {
