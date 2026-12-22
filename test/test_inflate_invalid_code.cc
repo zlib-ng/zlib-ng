@@ -49,9 +49,15 @@ static void inflate_invalid(z_const uint8_t *stream, uint32_t stream_len, uint32
 
     err = PREFIX(inflate)(&strm, Z_NO_FLUSH);
     EXPECT_EQ(err, Z_DATA_ERROR);
+#ifdef S390_DFLTCC_INFLATE
+    /* DFLTCC sets its own error message and counts input only up to the last valid symbol */
+    EXPECT_NE(strm.msg, nullptr);
+    EXPECT_LE(strm.total_in, used);
+#else
     EXPECT_STREQ(strm.msg, "invalid literal/length code");
-    EXPECT_EQ(strm.total_out, literals);
     EXPECT_EQ(strm.total_in, used);
+#endif
+    EXPECT_EQ(strm.total_out, literals);
     for (uint32_t i = 0; i < literals && i < strm.total_out; i++)
         EXPECT_EQ(out[i], 'a');
 
