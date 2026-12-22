@@ -49,19 +49,7 @@
       requires strm->avail_out >= 258 for each loop to avoid checking for
       output space.
  */
-#ifdef USE_WIDE_COPY
-static void INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
-#else
 void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
-#endif
-#ifdef DISPATCH_WIDE
-    /* Blocks whose length codes allow matches over 34 bytes run the wide-copy
-       instantiation, chosen once per call so the hot loop stays branch-free. */
-    if (((struct inflate_state *)strm->state)->wide_len) {
-        DISPATCH_WIDE(strm, start);
-        return;
-    }
-#endif
     /* start: inflate()'s starting value for strm->avail_out */
     struct inflate_state *state;
     z_const unsigned char *in;  /* local strm->next_in */
@@ -317,13 +305,8 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                        so unroll and roundoff operations can write beyond `out+len` so long
                        as they stay within 258 bytes of `out`.
                     */
-#ifdef USE_WIDE_COPY
                     if (LIKELY(dist >= len || dist >= 2 * CHUNKSIZE()))
                         out = DOUBLECHUNKCOPY(out, out - dist, len);
-#else
-                    if (LIKELY(dist >= len || dist > CHUNKSIZE()))
-                        out = CHUNKCOPY(out, out - dist, len);
-#endif
                     else
                         out = CHUNKMEMSET(out, out - dist, len);
 #elif defined(HAVE_MASKED_READWRITE)
@@ -389,8 +372,6 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 
  // Cleanup
 #undef INFLATE_FAST
-#undef DISPATCH_WIDE
-#undef USE_WIDE_COPY
 #undef COPY_SAFE
 
 /* The chunkset macros are shared by every instantiation, so they can only be
