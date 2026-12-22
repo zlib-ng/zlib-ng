@@ -68,6 +68,47 @@ typedef enum {
 } codetype;
 
 int Z_INTERNAL zng_inflate_table (codetype type, uint16_t *lens, unsigned codes,
-                                  code * *table, unsigned *bits, uint16_t *work);
+                                  code * *table, unsigned *bits, uint16_t *work, uint16_t *revs);
+
+/* The whole table takes 36 KB of each inflate stream. INFLATE_STRICT checks distances that it doesn't. */
+#if !defined(NO_WHOLE_TABLE) && !defined(INFLATE_STRICT)
+#  define WHOLE_TABLE
+#endif
+
+#ifdef WHOLE_TABLE
+/* An entry that inflate_fast() writes without a branch on what it holds: one or two literals,
+   or a match of up to WHOLE_LONGEST bytes whose distance is at least its length.
+
+   Any other index has a split entry. One for a length code has total WHOLE_SPLIT + the bits of
+   the code and its extra bits, and describes the length instead of the distance. The rest have
+   total WHOLE_SPLIT, and their first four bytes are the root entry of lencode. */
+typedef struct {
+    uint16_t low;       /* the literals, or the inverted mask of the distance extra bits;
+                           the mask of the length extra bits in a split entry */
+    uint16_t base;      /* added to out for the copy source: minus the distance base, or count - WHOLE_AWAY
+                           for literals; the length base in a split entry */
+    uint8_t before;     /* bits ahead of the extra bits, 63 for literals */
+    uint8_t total;      /* bits the entry takes */
+    uint8_t count;      /* number of literals */
+    uint8_t adv;        /* bytes the entry writes */
+} whole_code;
+
+#define WHOLE_BITS 12           /* index bits, more than the root of lencode to fit more matches */
+#define WHOLE_LONGEST 32
+#define WHOLE_FARTHEST 32768    /* longest distance of a whole entry */
+#define WHOLE_AWAY 128          /* literals copy from this far back, to bytes that later entries overwrite */
+#define WHOLE_SPLIT 128
+#define WHOLE_SPLIT_FLAG 64     /* marks a split entry in the total array */
+
+/* The decode loop waits on each entry's total to find the next one, so the totals also have an array
+   of their own, small enough to stay in the L1 cache. */
+typedef struct {
+    whole_code entry[1U << WHOLE_BITS];
+    uint8_t total[1U << WHOLE_BITS];
+} whole_table;
+
+void Z_INTERNAL zng_inflate_whole(whole_table *whole, const uint16_t *lens, unsigned nlen, unsigned ndist,
+                                  const code *lcode, unsigned lenbits, const uint16_t *sorted, const uint16_t *revs);
+#endif
 
 #endif /* INFTREES_H_ */

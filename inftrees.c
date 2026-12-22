@@ -188,10 +188,11 @@ static inline uint32_t code_entry(const code *tmpl, unsigned len) {
    on return points to the next available entry's address.  bits is the
    requested root table index bits, and on return it is the actual root
    table index bits.  It will differ if the request is greater than the
-   longest code or if it is less than the shortest code.
+   longest code or if it is less than the shortest code.  work returns the
+   symbols sorted by code length, and revs their reversed codes.
  */
 int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
-                                 code * *table, unsigned *bits, uint16_t *work) {
+                                 code * *table, unsigned *bits, uint16_t *work, uint16_t *revs) {
     unsigned len;                 /* a code's length in bits */
     unsigned sym;                 /* index of code symbols */
     unsigned min, max;            /* minimum and maximum code lengths */
@@ -350,7 +351,8 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
        after each length repeats those entries for the next one. */
     for (; len <= root; len++) {
         for (unsigned n = count[len]; n > 0; n--) {
-            zng_memwrite_4(&next[huff], code_entry(&tmpl[work[sym++]], len));
+            zng_memwrite_4(&next[huff], code_entry(&tmpl[work[sym]], len));
+            revs[sym++] = (uint16_t)huff;
             /* backwards increment the len-bit code huff */
             rhuff = (uint16_t)(rhuff + (0x8000u >> (len - 1)));
             huff = zng_bitreverse16(rhuff);
@@ -391,7 +393,8 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
             }
 
             /* replicate for those indices with low len bits equal to huff */
-            uint32_t entry = code_entry(&tmpl[work[sym++]], len - root);
+            uint32_t entry = code_entry(&tmpl[work[sym]], len - root);
+            revs[sym++] = (uint16_t)huff;
             code *base_ptr = next + (huff >> root);
             unsigned step4;
             incr = 1U << (len - root);
@@ -431,3 +434,214 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
     *bits = root;
     return 0;
 }
+
+#ifdef WHOLE_TABLE
+/* Bit positions of the whole_code fields in an entry stored as one uint64_t */
+#if BYTE_ORDER == LITTLE_ENDIAN
+#  define WHOLE_AT(little, big) (little)
+#else
+#  define WHOLE_AT(little, big) (big)
+#endif
+#define WHOLE_CODE   WHOLE_AT(0, 32)
+#define WHOLE_LIT1   WHOLE_AT(0, 56)
+#define WHOLE_LIT2   WHOLE_AT(8, 48)
+#define WHOLE_LOW    WHOLE_AT(0, 48)
+#define WHOLE_BASE   WHOLE_AT(16, 32)
+#define WHOLE_BEFORE WHOLE_AT(32, 24)
+#define WHOLE_TOTAL  WHOLE_AT(40, 16)
+#define WHOLE_COUNT  WHOLE_AT(48, 8)
+#define WHOLE_ADV    WHOLE_AT(56, 0)
+
+/* A length code together with one value of its extra bits */
+typedef struct {
+    uint16_t rev;       /* the reversed code and the extra bits */
+    uint8_t bits;
+    uint8_t length;
+    uint64_t part;      /* what it adds to an entry */
+} whole_length;
+
+/* A distance code */
+typedef struct {
+    uint16_t rev;       /* the reversed code */
+    uint16_t most;      /* longest match it allows in a whole entry */
+    uint64_t part;      /* what it adds to an entry */
+} whole_distance;
+
+static inline uint64_t whole_split(const code *here) {
+    return (uint64_t)zng_memread_4(here) << WHOLE_CODE | (uint64_t)WHOLE_SPLIT << WHOLE_TOTAL;
+}
+
+/* The entry of n literals that take bits bits, without the literals */
+static inline uint64_t whole_literals(unsigned n, unsigned bits) {
+    return (uint64_t)(uint16_t)(n - WHOLE_AWAY) << WHOLE_BASE | (uint64_t)63 << WHOLE_BEFORE |
+           (uint64_t)bits << WHOLE_TOTAL | (uint64_t)n << WHOLE_COUNT | (uint64_t)n << WHOLE_ADV;
+}
+
+static inline void whole_put(whole_code *Z_RESTRICT entries, uint8_t *Z_RESTRICT totals, unsigned index,
+                             uint64_t entry, unsigned total) {
+    zng_memwrite_8(&entries[index], entry);
+    totals[index] = (uint8_t)(total >= WHOLE_SPLIT ? WHOLE_SPLIT_FLAG : total);
+}
+
+/*
+   Build whole from the code lengths of the literal/length code, lens[0..nlen-1],
+   and of the distance code, lens[nlen..nlen+ndist-1].  lcode, lenbits, sorted
+   and revs are what zng_inflate_table() returned for the literal/length code.
+
+   Each index gets two literals or one when their codes fit in WHOLE_BITS bits,
+   or a match when its length code, length extra bits and distance code fit, it
+   has at most WHOLE_LONGEST bytes, and no distance of its distance code is
+   shorter than that.  Every other index gets a split entry.
+
+   Entries go in by the number of index bits they use.  Before those of len bits,
+   the table so far is copied to its upper half, which repeats every shorter
+   entry for all values of the bits after it.
+ */
+void Z_INTERNAL zng_inflate_whole(whole_table *whole, const uint16_t *lens, unsigned nlen, unsigned ndist,
+                                  const code *lcode, unsigned lenbits, const uint16_t *sorted, const uint16_t *revs) {
+    uint16_t ALIGNED_(16) count[MAX_BITS + 1];      /* number of codes of each length */
+    uint16_t ALIGNED_(16) lits[MAX_BITS + 1];       /* number of those that are literals */
+    /* For each number of bits, where these start in sorted, others, lengths and dists */
+    uint16_t sorted_at[MAX_BITS + 2], other_at[MAX_BITS + 2], length_at[MAX_BITS + 2], dist_at[MAX_BITS + 2];
+    uint16_t put[MAX_BITS + 2];                     /* where the next one goes */
+    uint16_t others[32];                            /* reversed codes of the symbols that aren't literals */
+    uint64_t other_entry[32];                       /* their split entries */
+    whole_length lengths[WHOLE_LONGEST], found[WHOLE_LONGEST];
+    whole_distance dists[30];
+    uint16_t dcount[MAX_BITS + 1] = {0};            /* number of distance codes of each length */
+    uint16_t dcode[MAX_BITS + 1];                   /* next distance code of each length */
+    const uint16_t *dlens = lens + nlen;
+    whole_code *Z_RESTRICT entries = whole->entry;
+    uint8_t *Z_RESTRICT totals = whole->total;
+    unsigned size = 1U << WHOLE_BITS, lmask = (1U << lenbits) - 1;
+    unsigned nlengths = 0, len, sym, i, j;
+    int left = 1;
+
+    count_lengths((uint16_t *)lens, 256, lits);
+    count_lengths((uint16_t *)lens + 256, (int)nlen - 256, count);
+    sorted_at[1] = other_at[1] = 0;
+    for (len = 1; len <= MAX_BITS; len++) {
+        other_at[len + 1] = (uint16_t)(other_at[len] + (len <= WHOLE_BITS ? count[len] : 0));
+        count[len] = (uint16_t)(count[len] + lits[len]);
+        sorted_at[len + 1] = (uint16_t)(sorted_at[len] + count[len]);
+        left = (left << 1) - count[len];
+    }
+
+    /* an incomplete code leaves indexes without a symbol */
+    if (UNLIKELY(left != 0)) {
+        for (i = 0; i < size; i++)
+            whole_put(entries, totals, i, whole_split(&lcode[i & lmask]), WHOLE_SPLIT);
+    }
+
+    /* In sorted, the literals of each code length come first and the other symbols follow in order, so
+       lengths ends up in order of match length for each number of bits */
+    memcpy(put, other_at, sizeof(put));
+    memset(length_at, 0, sizeof(length_at));
+    for (sym = 256; sym < nlen; sym++) {
+        len = lens[sym];
+        if (len == 0 || len > WHOLE_BITS)
+            continue;
+        i = put[len]++;
+        unsigned rev = revs[sorted_at[len] + lits[len] + i - other_at[len]];
+        others[i] = (uint16_t)rev;
+        if (sym == 256 || sym > 285) {
+            other_entry[i] = whole_split(&lcode[rev & lmask]);
+            continue;
+        }
+        unsigned extra = lens_tmpl[sym].bits, base = lens_tmpl[sym].val, bits = len + extra;
+        other_entry[i] = (uint64_t)((1U << extra) - 1) << WHOLE_LOW | (uint64_t)base << WHOLE_BASE |
+                         (uint64_t)len << WHOLE_BEFORE | (uint64_t)(WHOLE_SPLIT + bits) << WHOLE_TOTAL;
+        for (j = 0; j < 1U << extra && base + j <= WHOLE_LONGEST && bits < WHOLE_BITS; j++) {
+            whole_length *l = &found[nlengths++];
+            l->rev = (uint16_t)(rev | j << len);
+            l->bits = (uint8_t)bits;
+            l->length = (uint8_t)(base + j);
+            l->part = (uint64_t)bits << WHOLE_BEFORE | (uint64_t)bits << WHOLE_TOTAL | (uint64_t)(base + j) << WHOLE_ADV;
+            length_at[bits + 1]++;
+        }
+    }
+    for (len = 1; len <= MAX_BITS; len++)
+        length_at[len + 1] = (uint16_t)(length_at[len + 1] + length_at[len]);
+    memcpy(put, length_at, sizeof(put));
+    for (i = 0; i < nlengths; i++)
+        lengths[put[found[i].bits]++] = found[i];
+
+    memset(dist_at, 0, sizeof(dist_at));
+    for (sym = 0; sym < ndist; sym++) {
+        len = dlens[sym];
+        dcount[len]++;
+        if (sym < 30 && len != 0 && len < WHOLE_BITS)
+            dist_at[len + 1]++;
+    }
+    dcode[0] = dcount[0] = 0;
+    for (len = 1; len <= MAX_BITS; len++) {
+        dcode[len] = (uint16_t)((dcode[len - 1] + dcount[len - 1]) << 1);
+        dist_at[len + 1] = (uint16_t)(dist_at[len + 1] + dist_at[len]);
+    }
+    memcpy(put, dist_at, sizeof(put));
+    for (sym = 0; sym < ndist; sym++) {
+        len = dlens[sym];
+        if (len == 0)
+            continue;
+        unsigned rev = zng_bitreverse16(dcode[len]++) >> (16 - len);
+        if (sym >= 30 || len >= WHOLE_BITS)
+            continue;
+        unsigned extra = dists_tmpl[sym].bits, base = dists_tmpl[sym].val;
+        whole_distance *d = &dists[put[len]++];
+        d->rev = (uint16_t)rev;
+        d->most = (uint16_t)MIN(base, WHOLE_LONGEST);
+        d->part = (uint64_t)(uint16_t)~((1U << extra) - 1) << WHOLE_LOW | (uint64_t)(uint16_t)(0U - base) << WHOLE_BASE |
+                  (uint64_t)len << WHOLE_BEFORE | (uint64_t)(len + extra) << WHOLE_TOTAL;
+    }
+
+    for (len = 1; len <= WHOLE_BITS; len++) {
+        if (len > 1) {
+            unsigned half = 1U << (len - 1);
+            memcpy(entries + half, entries, sizeof(whole_code) * half);
+            memcpy(totals + half, totals, half);
+        }
+
+        /* one literal */
+        uint64_t entry = whole_literals(1, len);
+        for (i = sorted_at[len]; i < sorted_at[len] + (unsigned)lits[len]; i++)
+            whole_put(entries, totals, revs[i], entry | (uint64_t)sorted[i] << WHOLE_LIT1, len);
+
+        /* two literals, the first with a code of first bits */
+        entry = whole_literals(2, len);
+        for (unsigned first = 1; first < len; first++) {
+            unsigned second = len - first;
+            if (lits[first] == 0)
+                continue;
+            for (j = sorted_at[second]; j < sorted_at[second] + (unsigned)lits[second]; j++) {
+                uint64_t both = entry | (uint64_t)sorted[j] << WHOLE_LIT2;
+                unsigned high = (unsigned)revs[j] << first;
+                for (i = sorted_at[first]; i < sorted_at[first] + (unsigned)lits[first]; i++)
+                    whole_put(entries, totals, high | revs[i], both | (uint64_t)sorted[i] << WHOLE_LIT1, len);
+            }
+        }
+
+        /* the end of block and the length codes, until a whole match replaces them */
+        for (i = other_at[len]; i < other_at[len + 1]; i++)
+            whole_put(entries, totals, others[i], other_entry[i], WHOLE_SPLIT);
+
+        /* matches, the length with first bits */
+        for (unsigned first = 1; first < len; first++) {
+            unsigned second = len - first;
+            if (length_at[first] == length_at[first + 1])
+                continue;
+            for (j = dist_at[second]; j < dist_at[second + 1]; j++) {
+                const whole_distance *d = &dists[j];
+                unsigned high = (unsigned)d->rev << first, total = first + (uint8_t)(d->part >> WHOLE_TOTAL);
+                for (i = length_at[first]; i < length_at[first + 1] && lengths[i].length <= d->most; i++)
+                    whole_put(entries, totals, high | lengths[i].rev, d->part + lengths[i].part, total);
+            }
+        }
+    }
+
+    /* codes that don't fit in the index */
+    for (i = sorted_at[WHOLE_BITS + 1]; i < sorted_at[MAX_BITS + 1]; i++) {
+        unsigned index = revs[i] & (size - 1);
+        whole_put(entries, totals, index, whole_split(&lcode[index & lmask]), WHOLE_SPLIT);
+    }
+}
+#endif

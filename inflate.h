@@ -138,7 +138,8 @@ struct ALIGNED_(64) inflate_state {
     code *next;                 /* next available space in codes[] */
 
     uint16_t lens[320];         /* temporary storage for code lengths */
-    uint16_t work[288];         /* work area for code table building */
+    uint16_t work[288];         /* work area for code table building, the sorted symbols after it */
+    uint16_t revs[288];         /* reversed codes of the symbols in work */
     code codes[ENOUGH];         /* space for code tables */
 
     inflate_allocs *alloc_bufs; /* struct for handling memory allocations */

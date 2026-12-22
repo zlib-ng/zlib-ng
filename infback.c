@@ -275,7 +275,7 @@ int32_t Z_EXPORT PREFIX(inflateBack)(PREFIX3(stream) *strm, PREFIX(in_func) in, 
             state->next = state->codes;
             state->lencode = (const code *)(state->next);
             state->lenbits = 7;
-            ret = zng_inflate_table(CODES, state->lens, 19, &(state->next), &(state->lenbits), state->work);
+            ret = zng_inflate_table(CODES, state->lens, 19, &(state->next), &(state->lenbits), state->work, state->revs);
             if (ret) {
                 SET_BAD("invalid code lengths set");
                 break;
@@ -346,7 +346,7 @@ int32_t Z_EXPORT PREFIX(inflateBack)(PREFIX3(stream) *strm, PREFIX(in_func) in, 
             state->next = state->codes;
             state->lencode = (const code *)(state->next);
             state->lenbits = MAX_LEN_ROOT_BITS;
-            ret = zng_inflate_table(LENS, state->lens, state->nlen, &(state->next), &(state->lenbits), state->work);
+            ret = zng_inflate_table(LENS, state->lens, state->nlen, &(state->next), &(state->lenbits), state->work, state->revs);
             if (ret) {
                 SET_BAD("invalid literal/lengths set");
                 break;
@@ -354,7 +354,7 @@ int32_t Z_EXPORT PREFIX(inflateBack)(PREFIX3(stream) *strm, PREFIX(in_func) in, 
             state->distcode = (const code *)(state->next);
             state->distbits = 9;
             ret = zng_inflate_table(DISTS, state->lens + state->nlen, state->ndist,
-                                &(state->next), &(state->distbits), state->work);
+                                &(state->next), &(state->distbits), state->work, state->revs);
             if (ret) {
                 SET_BAD("invalid distances set");
                 break;

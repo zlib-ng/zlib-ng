@@ -635,7 +635,7 @@ static void cover_inflate(void) {
 /* Check all entries in a distance table with a root length gap and two subtables. */
 static void cover_mixed_distance_table(void) {
     uint16_t lens[] = {1, 3, 4, 4, 3, 6, 6, 6, 6, 6, 6, 6, 6};
-    uint16_t work[sizeof(lens) / sizeof(lens[0])];
+    uint16_t work[sizeof(lens) / sizeof(lens[0])], revs[sizeof(lens) / sizeof(lens[0])];
     code table[ENOUGH_DISTS] = {{0}};
     code *next = table;
     unsigned bits = 2;
@@ -649,7 +649,7 @@ static void cover_mixed_distance_table(void) {
         {2, 18, 3}, {7, 20, 17}, {2, 18, 4}, {9, 20, 65}
     };
     unsigned entries = sizeof(expected) / sizeof(expected[0]);
-    int ret = zng_inflate_table(DISTS, lens, sizeof(lens) / sizeof(lens[0]), &next, &bits, work);
+    int ret = zng_inflate_table(DISTS, lens, sizeof(lens) / sizeof(lens[0]), &next, &bits, work, revs);
     assert(ret == 0);
     assert(bits == 2);
     assert(next == table + entries);
@@ -664,7 +664,7 @@ static void cover_mixed_distance_table(void) {
 
 /* Check literals, end of block, lengths with extras, and the reserved length symbols. */
 static void cover_literal_length_entries(void) {
-    uint16_t lens[288] = {0}, work[288];
+    uint16_t lens[288] = {0}, work[288], revs[288];
     static const unsigned symbols[] = {0, 255, 256, 257, 284, 285, 286, 287};
     static const code expected[] = {
         {3, 0, 0}, {8, 19, 227}, {3, 96, 0}, {3, 199, 0},
@@ -675,7 +675,7 @@ static void cover_literal_length_entries(void) {
     unsigned bits = 11;
     for (unsigned idx = 0; idx < sizeof(symbols) / sizeof(symbols[0]); idx++)
         lens[symbols[idx]] = 3;
-    int ret = zng_inflate_table(LENS, lens, 288, &next, &bits, work);
+    int ret = zng_inflate_table(LENS, lens, 288, &next, &bits, work, revs);
     assert(ret == 0);
     assert(bits == 3);
     assert(next == table + 8);
@@ -691,7 +691,7 @@ static void cover_literal_length_entries(void) {
 static void cover_trees(void) {
     int ret;
     unsigned bits;
-    uint16_t lens[16], work[16];
+    uint16_t lens[16], work[16], revs[16];
     code *next, table[ENOUGH_DISTS];
 
     /* we need to call inflate_table() directly in order to manifest not-
@@ -701,11 +701,11 @@ static void cover_trees(void) {
     lens[15] = 15;
     next = table;
     bits = 15;
-    ret = zng_inflate_table(DISTS, lens, 16, &next, &bits, work);
+    ret = zng_inflate_table(DISTS, lens, 16, &next, &bits, work, revs);
                                                 assert(ret == 1);
     next = table;
     bits = 1;
-    ret = zng_inflate_table(DISTS, lens, 16, &next, &bits, work);
+    ret = zng_inflate_table(DISTS, lens, 16, &next, &bits, work, revs);
                                                 assert(ret == 1);
     fputs("inflate_table not enough errors\n", stderr);
     Z_UNUSED(ret);
