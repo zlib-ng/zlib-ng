@@ -251,3 +251,39 @@ TEST(inflate, codelens_refill_rejects_invalid_repeats) {
         EXPECT_EQ(PREFIX(inflateEnd)(&strm), Z_OK);
     }
 }
+
+/* Code lengths of 8 and 9 fill 129 bytes and leave no zero byte. A call that gets 8 or more of those bytes
+   refills several at once, then reads the rest of its input one byte at a time. Each call's input is its
+   own allocation, so a read past avail_in is a read past the buffer. */
+TEST(inflate, codelens_refill_split_input) {
+#ifdef S390_DFLTCC_INFLATE
+    GTEST_SKIP() << "DFLTCC can decode the block in hardware";
+#endif
+    std::vector<uint8_t> litlen_lens(257, 8), dist_lens(2, 1);
+
+    litlen_lens[255] = 9;
+    litlen_lens[END_BLOCK] = 9;
+    std::vector<uint8_t> compr = make_block(litlen_lens, dist_lens);
+
+    for (size_t chunk = 1; chunk <= 24; chunk++) {
+        SCOPED_TRACE(chunk);
+        uint8_t out[8];
+        PREFIX3(stream) strm = {};
+        int err = Z_OK;
+        ASSERT_EQ(PREFIX(inflateInit2)(&strm, -MAX_WBITS), Z_OK);
+        strm.next_out = out;
+        strm.avail_out = sizeof(out);
+
+        while (err == Z_OK && strm.total_in < compr.size()) {
+            const uint8_t *in = compr.data() + strm.total_in;
+            std::vector<uint8_t> piece(in, in + MIN(chunk, compr.size() - strm.total_in));
+            strm.next_in = piece.data();
+            strm.avail_in = (uint32_t)piece.size();
+            err = PREFIX(inflate)(&strm, Z_NO_FLUSH);
+        }
+        EXPECT_EQ(err, Z_STREAM_END) << (strm.msg ? strm.msg : "");
+        EXPECT_EQ(strm.total_in, compr.size());
+        EXPECT_EQ(strm.total_out, 0U);
+        EXPECT_EQ(PREFIX(inflateEnd)(&strm), Z_OK);
+    }
+}
