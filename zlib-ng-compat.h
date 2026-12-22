@@ -81,6 +81,7 @@ typedef size_t   z_size_t;
 #define deflateParams           zng_deflateParams
 #define deflateTune             zng_deflateTune
 #define deflateBound            zng_deflateBound
+#define deflateBound_z          zng_deflateBound_z
 #define deflatePending          zng_deflatePending
 #define deflatePrime            zng_deflatePrime
 #define deflateSetHeader        zng_deflateSetHeader
@@ -106,6 +107,12 @@ typedef size_t   z_size_t;
 #define compressBound           zng_compressBound
 #define uncompress              zng_uncompress
 #define uncompress2             zng_uncompress2
+
+#define compress_z              zng_compress
+#define compress2_z             zng_compress2
+#define compressBound_z         zng_compressBound
+#define uncompress_z            zng_uncompress
+#define uncompress2_z           zng_uncompress2
 
 #define gzopen64                zng_gzopen
 #define gzseek64                zng_gzseek
