@@ -164,6 +164,7 @@ if(WITH_GTEST)
             test_dict.cc
             test_inflate_adler32.cc
             test_inflate_copy.cc
+            test_inflate_cve.cc
             test_large_buffers.cc
             test_raw.cc
             test_small_buffers.cc
