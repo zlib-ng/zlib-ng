@@ -134,6 +134,50 @@ static inline void count_lengths(uint16_t *lens, int codes, uint16_t *count) {
 #endif
 }
 
+/* The table entry of each symbol without its code length, which code_entry() adds. The code length
+   symbols use the first 19 literal entries. */
+#define LIT4(n)  {0, 0, (n)}, {0, 0, (n) + 1}, {0, 0, (n) + 2}, {0, 0, (n) + 3}
+#define LIT16(n) LIT4(n), LIT4((n) + 4), LIT4((n) + 8), LIT4((n) + 12)
+#define LIT64(n) LIT16(n), LIT16((n) + 16), LIT16((n) + 32), LIT16((n) + 48)
+
+static const code lens_tmpl[288] = {
+    LIT64(0), LIT64(64), LIT64(128), LIT64(192),
+    {0, 32 + 64, 0},                                            /* end of block */
+    {0, 16, 3},   {0, 16, 4},   {0, 16, 5},   {0, 16, 6},       /* extra bits, op, base length */
+    {0, 16, 7},   {0, 16, 8},   {0, 16, 9},   {0, 16, 10},
+    {1, 16, 11},  {1, 16, 13},  {1, 16, 15},  {1, 16, 17},
+    {2, 16, 19},  {2, 16, 23},  {2, 16, 27},  {2, 16, 31},
+    {3, 16, 35},  {3, 16, 43},  {3, 16, 51},  {3, 16, 59},
+    {4, 16, 67},  {4, 16, 83},  {4, 16, 99},  {4, 16, 115},
+    {5, 16, 131}, {5, 16, 163}, {5, 16, 195}, {5, 16, 227},
+    {0, 16, 258}, {7, 199, 0}, {11, 75, 0}              /* the last two are invalid */
+};
+static const code dists_tmpl[32] = {
+    {0, 16, 1},     {0, 16, 2},     {0, 16, 3},      {0, 16, 4},    /* extra bits, op, base distance */
+    {1, 16, 5},     {1, 16, 7},     {2, 16, 9},      {2, 16, 13},
+    {3, 16, 17},    {3, 16, 25},    {4, 16, 33},     {4, 16, 49},
+    {5, 16, 65},    {5, 16, 97},    {6, 16, 129},    {6, 16, 193},
+    {7, 16, 257},   {7, 16, 385},   {8, 16, 513},    {8, 16, 769},
+    {9, 16, 1025},  {9, 16, 1537},  {10, 16, 2049},  {10, 16, 3073},
+    {11, 16, 4097}, {11, 16, 6145}, {12, 16, 8193},  {12, 16, 12289},
+    {13, 16, 16385}, {13, 16, 24577}, {0, 64, 0},    {0, 64, 0}
+};
+
+#if BYTE_ORDER == LITTLE_ENDIAN
+#  define CODE_BITS_ONE 0x1U
+#  define CODE_OP_ONE   0x100U
+#else
+#  define CODE_BITS_ONE 0x1000000U
+#  define CODE_OP_ONE   0x10000U
+#endif
+
+/* The packed table entry of a symbol whose code has len bits in this table. A length or distance, which has
+   bit 4 set in op, also gets len in the low bits of op. */
+static inline uint32_t code_entry(const code *tmpl, unsigned len) {
+    uint32_t entry = zng_memread_4(tmpl);
+    return entry + len * (CODE_BITS_ONE | ((entry >> 4) & CODE_OP_ONE));
+}
+
 /*
    Build a set of tables to decode the provided canonical Huffman code.
    The code lengths are lens[0..codes-1].  The result starts at *table,
@@ -162,27 +206,11 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
     unsigned fill;                /* index for replicating entries */
     unsigned low;                 /* low bits for current root entry */
     unsigned mask;                /* mask for low root bits */
-    code here;                    /* table entry for duplication */
+    code here;                    /* table entry for an incomplete code */
     code *next;                   /* next available space in table */
-    const uint16_t *base = NULL;  /* base value table to use */
-    const uint16_t *extra = NULL; /* extra bits table to use */
-    unsigned match = 0;           /* use base and extra for symbol >= match */
+    const code *tmpl;             /* entries of the symbols, without their code lengths */
     uint16_t ALIGNED_(16) count[MAX_BITS+1]; /* number of codes of each length */
     uint16_t offs[MAX_BITS+1];    /* offsets in table for each length */
-    static const uint16_t lbase[31] = { /* Length codes 257..285 base */
-        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
-        35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258, 0, 0};
-    static const uint16_t lext[31] = { /* Length codes 257..285 extra */
-        16, 16, 16, 16, 16, 16, 16, 16, 17, 17, 17, 17, 18, 18, 18, 18,
-        19, 19, 19, 19, 20, 20, 20, 20, 21, 21, 21, 21, 16, 199, 75};
-    static const uint16_t dbase[32] = { /* Distance codes 0..29 base */
-        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
-        257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145,
-        8193, 12289, 16385, 24577, 0, 0};
-    static const uint16_t dext[32] = { /* Distance codes 0..29 extra */
-        16, 16, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22,
-        23, 23, 24, 24, 25, 25, 26, 26, 27, 27,
-        28, 28, 29, 29, 64, 64};
 
     /*
        Process a set of code lengths to create a canonical Huffman code.  The
@@ -297,24 +325,11 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
        in the rest of the decoding tables with invalid code markers.
      */
 
-    /* The packed table fill below reads and writes each entry as a single uint32_t. */
+    /* code_entry() and the fill below handle each entry as a single uint32_t. */
     Assert(sizeof(code) == 4, "code entry must be exactly 4 bytes");
 
     /* set up for code type */
-    switch (type) {
-    case CODES:
-        base = extra = work;    /* dummy value--not used */
-        match = 20;
-        break;
-    case LENS:
-        base = lbase;
-        extra = lext;
-        match = 257;
-        break;
-    case DISTS:
-        base = dbase;
-        extra = dext;
-    }
+    tmpl = type == DISTS ? dists_tmpl : lens_tmpl;
 
     /* initialize state for loop */
     rhuff = 0;                  /* starting code, reversed */
@@ -335,42 +350,25 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
 
     /* process all codes and make table entries */
     for (;;) {
-        /* create table entry */
-        here.bits = (unsigned char)(len - drop);
-        if (LIKELY(work[sym] >= match)) {
-            unsigned op = extra[work[sym] - match];
-            here.op = COMBINE_OP(op, here.bits);
-            here.bits = COMBINE_BITS(here.bits, op);
-            here.val = base[work[sym] - match];
-        } else if (work[sym] + 1U < match) {
-            here.op = (unsigned char)0;
-            here.val = work[sym];
-        } else {
-            here.op = (unsigned char)(32 + 64);         /* end of block */
-            here.val = 0;
-        }
-
         /* replicate for those indices with low len bits equal to huff */
         incr = 1U << (len - drop);
         fill = 1U << curr;
         min = fill;                 /* save offset to next table */
         {
-            /* `here` is a 4-byte struct that the compiler writes one field at a time.
-               Read it as a packed uint32_t so each slot is filled by a single store. */
-            uint32_t here_u32 = zng_memread_4(&here);
+            uint32_t entry = code_entry(&tmpl[work[sym]], len - drop);
             code *base_ptr = next + (huff >> drop);
             unsigned step4 = incr << 2;
             /* Unroll by four so the slot addresses are independent. */
             while (fill >= step4) {
-                zng_memwrite_4(&base_ptr[fill - 1 * incr], here_u32);
-                zng_memwrite_4(&base_ptr[fill - 2 * incr], here_u32);
-                zng_memwrite_4(&base_ptr[fill - 3 * incr], here_u32);
-                zng_memwrite_4(&base_ptr[fill - 4 * incr], here_u32);
+                zng_memwrite_4(&base_ptr[fill - 1 * incr], entry);
+                zng_memwrite_4(&base_ptr[fill - 2 * incr], entry);
+                zng_memwrite_4(&base_ptr[fill - 3 * incr], entry);
+                zng_memwrite_4(&base_ptr[fill - 4 * incr], entry);
                 fill -= step4;
             }
             while (fill != 0) {
                 fill -= incr;
-                zng_memwrite_4(&base_ptr[fill], here_u32);
+                zng_memwrite_4(&base_ptr[fill], entry);
             }
         }
 
