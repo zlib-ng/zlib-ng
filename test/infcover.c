@@ -632,6 +632,61 @@ static void cover_inflate(void) {
 }
 
 #ifndef TEST_STOCK_ZLIB
+/* Check all entries in a distance table with a root length gap and two subtables. */
+static void cover_mixed_distance_table(void) {
+    uint16_t lens[] = {1, 3, 4, 4, 3, 6, 6, 6, 6, 6, 6, 6, 6};
+    uint16_t work[sizeof(lens) / sizeof(lens[0])];
+    code table[ENOUGH_DISTS] = {{0}};
+    code *next = table;
+    unsigned bits = 2;
+    /* Entries are in wire bit order: root, prefix 10, then prefix 11. */
+    static const code expected[] = {
+        {1, 17, 1}, {2, 1, 4}, {1, 17, 1}, {2, 4, 6},
+        {1, 17, 2}, {2, 17, 5},
+        {2, 18, 3}, {5, 20, 7}, {2, 18, 4}, {7, 20, 25},
+        {2, 18, 3}, {6, 20, 13}, {2, 18, 4}, {8, 20, 49},
+        {2, 18, 3}, {6, 20, 9}, {2, 18, 4}, {8, 20, 33},
+        {2, 18, 3}, {7, 20, 17}, {2, 18, 4}, {9, 20, 65}
+    };
+    unsigned entries = sizeof(expected) / sizeof(expected[0]);
+    int ret = zng_inflate_table(DISTS, lens, sizeof(lens) / sizeof(lens[0]), &next, &bits, work);
+    assert(ret == 0);
+    assert(bits == 2);
+    assert(next == table + entries);
+    for (unsigned idx = 0; idx < entries; idx++) {
+        assert(table[idx].bits == expected[idx].bits);
+        assert(table[idx].op == expected[idx].op);
+        assert(table[idx].val == expected[idx].val);
+    }
+    assert(table[entries].bits == 0 && table[entries].op == 0 && table[entries].val == 0);
+    Z_UNUSED(ret);
+}
+
+/* Check literals, end of block, lengths with extras, and the reserved length symbols. */
+static void cover_literal_length_entries(void) {
+    uint16_t lens[288] = {0}, work[288];
+    static const unsigned symbols[] = {0, 255, 256, 257, 284, 285, 286, 287};
+    static const code expected[] = {
+        {3, 0, 0}, {8, 19, 227}, {3, 96, 0}, {10, 199, 0},
+        {3, 0, 255}, {3, 19, 258}, {3, 19, 3}, {14, 75, 0}
+    };
+    code table[ENOUGH_LENS];
+    code *next = table;
+    unsigned bits = 11;
+    for (unsigned idx = 0; idx < sizeof(symbols) / sizeof(symbols[0]); idx++)
+        lens[symbols[idx]] = 3;
+    int ret = zng_inflate_table(LENS, lens, 288, &next, &bits, work);
+    assert(ret == 0);
+    assert(bits == 3);
+    assert(next == table + 8);
+    for (unsigned idx = 0; idx < sizeof(expected) / sizeof(expected[0]); idx++) {
+        assert(table[idx].bits == expected[idx].bits);
+        assert(table[idx].op == expected[idx].op);
+        assert(table[idx].val == expected[idx].val);
+    }
+    Z_UNUSED(ret);
+}
+
 /* cover remaining lines in inftrees.c */
 static void cover_trees(void) {
     int ret;
@@ -689,6 +744,8 @@ int main(void) {
     cover_inflate();
 #ifndef TEST_STOCK_ZLIB
     cover_trees();
+    cover_mixed_distance_table();
+    cover_literal_length_entries();
 #endif
     cover_fast();
     cover_cve_2022_37434();
