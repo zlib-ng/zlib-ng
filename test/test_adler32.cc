@@ -164,4 +164,8 @@ TEST_ADLER32(lsx, adler32_lsx, test_cpu_features.loongarch.has_lsx)
 TEST_ADLER32(lasx, adler32_lasx, test_cpu_features.loongarch.has_lasx)
 #endif
 
+#ifdef MIPS_MSA
+TEST_ADLER32(msa, adler32_msa, test_cpu_features.mips.has_msa)
+#endif
+
 #endif

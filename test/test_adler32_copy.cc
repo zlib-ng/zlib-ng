@@ -165,4 +165,8 @@ TEST_ADLER32_COPY(lsx, adler32_copy_lsx, test_cpu_features.loongarch.has_lsx)
 TEST_ADLER32_COPY(lasx, adler32_copy_lasx, test_cpu_features.loongarch.has_lasx)
 #endif
 
+#ifdef MIPS_MSA
+TEST_ADLER32_COPY(msa, adler32_copy_msa, test_cpu_features.mips.has_msa)
+#endif
+
 #endif
