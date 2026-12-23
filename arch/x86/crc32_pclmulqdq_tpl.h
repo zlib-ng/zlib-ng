@@ -341,13 +341,14 @@ static inline void fold_block_8(const uint8_t **src, uint8_t **dst, size_t *len,
  * 8x QWORDS and then XOR them into the stream at the following offsets: 6, 9, 10, 16, 20, 22,
  * 24, 25, 27, 28, 30, 31, 32 - this is detailed in the paper as "generator_64_bits_unrolled_8" */
 #if !defined(X86_VPCLMULQDQ)
-static inline void fold_block_chorba(const uint8_t **src, uint8_t **dst, size_t *len, __m128i *xmm_crc0,
-                                     __m128i *xmm_crc1, __m128i *xmm_crc2, __m128i *xmm_crc3,
-                                     const __m128i xmm_fold4, const int COPY) {
+Z_FORCEINLINE static void fold_block_chorba(const uint8_t **src, uint8_t **dst, size_t *len, __m128i *xmm_crc0,
+                                            __m128i *xmm_crc1, __m128i *xmm_crc2, __m128i *xmm_crc3,
+                                            const __m128i xmm_fold4, const int COPY) {
     __m128i xmm_t0, xmm_t1, xmm_t2, xmm_t3;
 
 #ifndef __AVX512VL__
-    if (!COPY)
+    /* Without AVX-512VL only the variant that does not copy gains from Chorba */
+    if (COPY)
         return;
 #endif
     while (*len >= 512 + 64 + (16 * 8)) {
