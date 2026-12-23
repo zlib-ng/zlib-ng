@@ -170,6 +170,7 @@ if(WITH_GTEST)
             test_inflate_invalid_code.cc
             test_inflate_mark.cc
             test_inflate_overlap.cc
+            test_inflate_window_padding.cc
             test_raw.cc
             test_small_window.cc
             )
