@@ -83,14 +83,14 @@ jobs:
             packages: qemu-user gcc-aarch64-linux-gnu libc-dev-arm64-cross
 
           - name: Ubuntu GCC MIPS
-            os: ubuntu-latest
+            os: ubuntu-24.04
             compiler: mips-linux-gnu-gcc
             configure-args: --warn
             chost: mips-linux-gnu
             packages: qemu-user gcc-mips-linux-gnu libc-dev-mips-cross
 
           - name: Ubuntu GCC MIPS64
-            os: ubuntu-latest
+            os: ubuntu-24.04
             compiler: mips64-linux-gnuabi64-gcc
             configure-args: --warn
             chost: mips64-linux-gnuabi64
@@ -173,31 +173,27 @@ jobs:
             ldflags: -static
             emu-run: node
 
-          - name: macOS GCC (Intel)
-            os: macos-15-intel
-            compiler: gcc-11
+          - name: macOS Clang (Intel)
+            os: macos-26-intel
+            compiler: clang
             configure-args: --warn
-            packages: gcc@11
 
-          - name: macOS GCC (Intel) Compat No Opt
-            os: macos-15-intel
-            compiler: gcc-11
+          - name: macOS Clang (Intel) Compat No Opt
+            os: macos-26-intel
+            compiler: clang
             configure-args: --warn --zlib-compat --without-optimizations --without-new-strategies
-            packages: gcc@11
 
-          - name: macOS GCC (ARM64)
+          - name: macOS Clang (ARM64)
             os: macos-latest
-            compiler: gcc-11
+            compiler: clang
             cflags: -std=gnu11
             configure-args: --warn
-            packages: gcc@11
 
-          - name: macOS GCC (ARM64) Compat No Opt
+          - name: macOS Clang (ARM64) Compat No Opt
             os: macos-latest
-            compiler: gcc-11
+            compiler: clang
             cflags: -std=gnu11
             configure-args: --warn --zlib-compat --without-optimizations --without-new-strategies
-            packages: gcc@11
 
           - name: Ubuntu GCC RISCV64
             os: ubuntu-latest

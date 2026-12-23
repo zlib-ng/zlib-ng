@@ -28,7 +28,10 @@ macro(check_armv8_compiler_flag)
     # Check whether compiler supports ARMv8 inline asm
     set(CMAKE_REQUIRED_FLAGS "${ARMV8FLAG} ${NATIVEFLAG} ${ZNOLTOFLAG}")
     check_c_source_compiles(
-        "unsigned int f(unsigned int a, unsigned int b) {
+        "#ifdef __clang__
+        __attribute__((target(\"crc\")))
+        #endif
+        unsigned int f(unsigned int a, unsigned int b) {
             unsigned int c;
         #ifdef __aarch64__
             __asm__( \"crc32w %w0, %w1, %w2\" : \"=r\" (c) : \"r\" (a), \"r\" (b));
@@ -46,6 +49,9 @@ macro(check_armv8_compiler_flag)
         #include <intrin.h>
         #else
         #include <arm_acle.h>
+        #endif
+        #ifdef __clang__
+        __attribute__((target(\"crc\")))
         #endif
         unsigned int f(unsigned int a, unsigned int b) {
             return __crc32w(a, b);

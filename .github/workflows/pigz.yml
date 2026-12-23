@@ -24,27 +24,26 @@ jobs:
 
           - name: Ubuntu Clang
             os: ubuntu-latest
-            compiler: clang
-            packages: llvm-15 llvm-15-tools
-            gcov-exec: llvm-cov-15 gcov
+            compiler: clang-17
+            packages: clang-17 llvm-17 llvm-17-tools
+            gcov-exec: llvm-cov-17 gcov
             codecov: ubuntu_clang_pigz
 
           - name: Ubuntu Clang No Optim
             os: ubuntu-latest
-            compiler: clang
-            packages: llvm-15 llvm-15-tools
-            gcov-exec: llvm-cov-15 gcov
+            compiler: clang-17
+            packages: clang-17 llvm-17 llvm-17-tools
+            gcov-exec: llvm-cov-17 gcov
             codecov: ubuntu_clang_pigz_no_optim
             cmake-args: -DWITH_OPTIM=OFF
 
-            # Use v2.6 due to NOTHREADS bug https://github.com/madler/pigz/issues/97
           - name: Ubuntu Clang No Threads
             os: ubuntu-latest
-            compiler: clang
-            packages: llvm-15 llvm-15-tools
-            gcov-exec: llvm-cov-15 gcov
+            compiler: clang-17
+            packages: clang-17 llvm-17 llvm-17-tools
+            gcov-exec: llvm-cov-17 gcov
             codecov: ubuntu_clang_pigz_no_threads
-            cmake-args: -DWITH_THREADS=OFF -DPIGZ_VERSION=v2.6
+            cmake-args: -DWITH_THREADS=OFF -DPIGZ_VERSION=v2.8
 
           - name: Ubuntu GCC AARCH64
             os: ubuntu-latest
