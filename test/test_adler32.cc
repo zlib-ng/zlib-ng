@@ -8,6 +8,8 @@
 #include <string.h>
 #include <stdlib.h>
 
+#include <vector>
+
 extern "C" {
 #  include "zbuild.h"
 #  include "arch_functions.h"
@@ -50,6 +52,25 @@ static void adler32_unaligned(adler32_func adler32) {
     }
 }
 
+/* Every short length at every source alignment, so each head and tail size is summed */
+static void adler32_lengths(adler32_func adler32) {
+    for (size_t offset = 0; offset < 32; offset++) {
+        for (size_t len = 0; len <= 320; len++) {
+            /* Allocated to size so that sanitizers see a read outside the data */
+            size_t size = offset + len;
+            std::vector<uint8_t> mem(size ? size : 1);
+            uint8_t *buf = mem.data() + offset;
+            uint32_t x = (uint32_t)(offset * 321 + len);
+            for (size_t i = 0; i < len; i++) {
+                x = x * 1664525 + 1013904223;
+                buf[i] = (uint8_t)(x >> 24);
+            }
+            EXPECT_EQ(adler32(0x12345678, buf, len), adler32_ref(0x12345678, buf, len))
+                << "offset " << offset << " len " << len;
+        }
+    }
+}
+
 #define TEST_ADLER32(name, func, support_flag) \
     TEST_P(adler32_variant, name) { \
         if (!(support_flag)) { \
@@ -66,6 +87,14 @@ static void adler32_unaligned(adler32_func adler32) {
             return; \
         } \
         adler32_unaligned(func); \
+    } \
+    TEST(adler32_lengths, name) { \
+        if (!(support_flag)) { \
+            GTEST_SKIP(); \
+            Z_UNREACHABLE(); \
+            return; \
+        } \
+        adler32_lengths(func); \
     }
 
 #ifdef ADLER32_FALLBACK
