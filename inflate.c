@@ -197,8 +197,11 @@ Z_INTERNAL inflate_allocs* alloc_inflate(PREFIX3(stream) *strm) {
 #ifdef Z_MEMORY_SANITIZER
     /* This is _not_ to subvert the memory sanitizer but to instead unposion some
        data we willingly and purposefully load uninitialized into vector registers
-       in order to safely read the last < chunksize bytes of the window. */
-    __msan_unpoison(alloc_bufs->window + window_size, 64);
+       in order to safely read the last < chunksize bytes of the window.  That
+       read-ahead padding is the final 64 bytes of the window buffer, because
+       window_size already counts it, and the next buffer in the allocation
+       starts right after it. */
+    __msan_unpoison(alloc_bufs->window + window_size - 64, 64);
 #endif
 
     return alloc_bufs;
