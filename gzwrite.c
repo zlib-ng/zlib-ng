@@ -294,6 +294,9 @@ size_t Z_EXPORT PREFIX(gzfwrite)(void const *buf, size_t size, size_t nitems, gz
     /* get internal structure */
     if (file == NULL)
         return 0;
+    /* reject a NULL buffer with nonzero item count before it is read from */
+    if (buf == NULL && nitems != 0)
+        return 0;
     state = (gz_state *)file;
 
     /* check that we're writing and that there's no (serious) error */
