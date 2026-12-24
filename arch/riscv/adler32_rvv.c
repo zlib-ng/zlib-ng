@@ -25,8 +25,9 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t* restric
         return adler32_copy_tail(adler, dst, src, len, sum2, 1, 15, COPY);
 
     size_t left = len;
+    /* Use at most 128 lanes, so that the final sums over all lanes fit in 32 bits. */
     size_t vl = __riscv_vsetvlmax_e8m1();
-    vl = MIN(vl, 256);
+    vl = MIN(vl, 128);
     vuint32m4_t v_buf32_accu = __riscv_vmv_v_x_u32m4(0, vl);
     vuint32m4_t v_adler32_prev_accu = __riscv_vmv_v_x_u32m4(0, vl);
     vuint16m2_t v_buf16_accu;
