@@ -41,13 +41,16 @@ static uint32_t adler32_ref(uint32_t adler, const uint8_t *buf, size_t len) {
 
 /* The largest sums before a reduction must not overflow at any source alignment */
 static void adler32_unaligned(adler32_func adler32) {
-    ALIGNED_(64) static uint8_t buf[NMAX + 128];
+    ALIGNED_(64) static uint8_t buf[2 * NMAX];
     memset(buf, 0xff, sizeof(buf));
     for (size_t len = NMAX - 8; len <= NMAX + 40; len++) {
         uint32_t expect = adler32_ref(0xfff0fff0, buf, len);
         for (size_t offset = 0; offset < 32; offset++)
             EXPECT_EQ(adler32(0xfff0fff0, buf + offset, len), expect) << "offset " << offset << " len " << len;
     }
+    /* Whole blocks beyond NMAX, where wide vectors add the most to the sums after a reduction */
+    for (size_t len = 256; len <= sizeof(buf); len += 256)
+        EXPECT_EQ(adler32(0xfff0fff0, buf, len), adler32_ref(0xfff0fff0, buf, len)) << "len " << len;
 }
 
 #define TEST_ADLER32(name, func, support_flag) \
