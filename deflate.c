@@ -575,6 +575,15 @@ int32_t Z_EXPORT PREFIX(deflateReset)(PREFIX3(stream) *strm) {
 int32_t Z_EXPORT PREFIX(deflateSetHeader)(PREFIX3(stream) *strm, PREFIX(gz_headerp) head) {
     if (deflateStateCheck(strm) || strm->state->wrap != 2)
         return Z_STREAM_ERROR;
+#ifdef GZIP
+    /* deflate() emits the gzip header across however many calls the output
+       space needs, and records how far it got in gzindex, which indexes the
+       extra, name and comment buffers of the header stored here. Accept a
+       header only while none of it has been written, the window zlib-ng.h
+       documents, so gzindex can never outlive the buffers it indexes. */
+    if (strm->state->status != GZIP_STATE)
+        return Z_STREAM_ERROR;
+#endif
     strm->state->gzhead = head;
     return Z_OK;
 }
