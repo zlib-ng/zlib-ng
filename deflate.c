@@ -78,10 +78,8 @@ static int deflateStateCheck      (PREFIX3(stream) *strm);
 Z_INTERNAL block_state deflate_stored(deflate_state *s, int flush);
 Z_INTERNAL block_state deflate_fast  (deflate_state *s, int flush);
 Z_INTERNAL block_state deflate_quick (deflate_state *s, int flush);
-#ifndef NO_MEDIUM_STRATEGY
 Z_INTERNAL block_state deflate_medium       (deflate_state *s, int flush);
 Z_INTERNAL block_state deflate_medium_fizzle(deflate_state *s, int flush);
-#endif
 Z_INTERNAL block_state deflate_slow  (deflate_state *s, int flush);
 Z_INTERNAL block_state deflate_rle   (deflate_state *s, int flush);
 Z_INTERNAL block_state deflate_huff  (deflate_state *s, int flush);
@@ -118,17 +116,10 @@ static const config configuration_table[10] = {
 /* 2 */ {4,    3,   8,    4, deflate_fast}, /* max speed, no lazy matches */
 #endif
 
-#ifdef NO_MEDIUM_STRATEGY
-/* 3 */ {4,    6,  32,   32, deflate_fast},
-/* 4 */ {4,    4,  16,   16, deflate_slow},
-/* 5 */ {8,   16,  32,   32, deflate_slow},
-/* 6 */ {8,   16, 128,  128, deflate_slow},
-#else
 /* 3 */ {4,   16,  16,    6, deflate_medium},
 /* 4 */ {4,   28,  32,   24, deflate_medium},
 /* 5 */ {8,   48,  32,   32, deflate_medium_fizzle},
 /* 6 */ {8,   56, 128,  128, deflate_medium_fizzle},
-#endif
 
 /* 7 */ {8,   32, 128,  256, deflate_slow},
 /* 8 */ {32, 128, 258, 1024, deflate_slow},

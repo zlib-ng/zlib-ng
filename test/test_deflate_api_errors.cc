@@ -1473,7 +1473,7 @@ TEST(deflate_api_errors, deflate_finish_state_rules) {
  * - the parameter change (strategy default -> filtered) is rejected with
  *   Z_BUF_ERROR; a strategy change forces the flush in every build
  *   configuration, unlike a level change whose compression function may not
- *   change (e.g. WITH_NEW_STRATEGIES=OFF);
+ *   change;
  * - the stream is not corrupted: finishing with a big buffer succeeds
  *   (Z_STREAM_END) and the stream ends cleanly;
  * - the recovered data is intact: decompressing everything emitted yields

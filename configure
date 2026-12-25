@@ -151,7 +151,6 @@ msaflag="-mmsa -mhard-float -mfp64 -mnan=2008"
 symbol_prefix=""
 wide="#"
 without_optimizations=0
-without_new_strategies=0
 reducedmem=0
 gcc=0
 clang=0
@@ -197,7 +196,6 @@ case "$1" in
       echo '    [--zlib-compat]             Compiles for zlib-compatible API instead of zlib-ng API' | tee -a configure.log
       echo '    [--without-gzfileops]       Compiles without the gzfile parts of the API enabled' | tee -a configure.log
       echo '    [--without-optimizations]   Compiles without support for optional instruction sets' | tee -a configure.log
-      echo '    [--without-new-strategies]  Compiles without using new additional deflate strategies' | tee -a configure.log
       echo '    [--without-vpclmulqdq]      Compiles without x86 VPCLMUL instruction set' | tee -a configure.log
       echo '    [--without-armv6]           Compiles without ARMv6 SIMD instruction set' | tee -a configure.log
       echo '    [--without-armv8]           Compiles without ARMv8 CRC32 instruction set' | tee -a configure.log
@@ -260,7 +258,6 @@ case "$1" in
     --sysconfdir=*) echo "ignored option: --sysconfdir" | tee -a configure.log; shift ;;
     --localstatedir=*) echo "ignored option: --localstatedir" | tee -a configure.log; shift ;;
     -noopt | --without-optimizations) without_optimizations=1; shift;;
-    -oldstrat | --without-new-strategies) without_new_strategies=1; shift;;
     -w* | --warn) warn=1; shift ;;
     -d* | --debug) debug=1; shift ;;
 
@@ -1957,12 +1954,6 @@ EOF
         HAVE_MSA_INTRIN=0
     fi
 }
-
-# Check whether to disable deflate_medium and deflate_quick
-if test $without_new_strategies -eq 1; then
-    CFLAGS="${CFLAGS} -DNO_QUICK_STRATEGY -DNO_MEDIUM_STRATEGY"
-    SFLAGS="${SFLAGS} -DNO_QUICK_STRATEGY -DNO_MEDIUM_STRATEGY"
-fi
 
 # CMake can exclude building some of the generic fallback functions,
 # configure does not have the detection code to do so.

@@ -104,7 +104,6 @@ Build Options
 | WITH_PIC                   |                          | Compile static library with position independent code                               | OFF     |
 | WITH_GZFILEOP              | --without-gzfileops      | Compile with support for gzFile related functions                                   | ON      |
 | WITH_OPTIM                 | --without-optimizations  | Build with optimisations                                                            | ON      |
-| WITH_NEW_STRATEGIES        | --without-new-strategies | Use new strategies                                                                  | ON      |
 | WITH_CRC32_CHORBA          |                          | Build with Chorba optimized CRC32                                                   | ON      |
 | WITH_REDUCED_MEM           | --with-reduced-mem       | Reduce zlib-ng memory usage, affects performance and compression ratio              | OFF     |
 | WITH_GTEST                 |                          | Build tests using GTest framework                                                   | ON      |

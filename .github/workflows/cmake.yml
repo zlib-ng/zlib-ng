@@ -138,7 +138,7 @@ jobs:
             os: ubuntu-latest
             compiler: gcc
             cxx-compiler: g++
-            cmake-args: -DZLIB_COMPAT=ON -DWITH_NEW_STRATEGIES=OFF -DWITH_OPTIM=OFF -DWITH_SANITIZER=Address
+            cmake-args: -DZLIB_COMPAT=ON -DWITH_OPTIM=OFF -DWITH_SANITIZER=Address
             cflags: -DNOT_TWEAK_COMPILER
             coverage: ubuntu_gcc_compat_no_opt
 
@@ -153,7 +153,7 @@ jobs:
           - name: Ubuntu GCC ARM SF Compat No Opt
             os: ubuntu-24.04-arm
             cache-key: armel
-            cmake-args: -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-arm.cmake -DZLIB_COMPAT=ON -DWITH_NEW_STRATEGIES=OFF -DWITH_OPTIM=OFF
+            cmake-args: -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-arm.cmake -DZLIB_COMPAT=ON -DWITH_OPTIM=OFF
             packages: qemu-user crossbuild-essential-armel
             gcov-exec: arm-linux-gnueabi-gcov
             coverage: ubuntu_gcc_armsf_compat_no_opt
@@ -675,7 +675,7 @@ jobs:
             os: windows-latest
             compiler: gcc
             cxx-compiler: g++
-            cmake-args: -G Ninja -DZLIB_COMPAT=ON -DWITH_NEW_STRATEGIES=OFF -DWITH_OPTIM=OFF
+            cmake-args: -G Ninja -DZLIB_COMPAT=ON -DWITH_OPTIM=OFF
             coverage: win64_gcc_compat_no_opt
 
           - name: Windows GCC Cygwin Win64
