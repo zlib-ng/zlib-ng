@@ -107,7 +107,6 @@ option(WITH_PIC "Compile static library with position independent code" OFF)
 option(WITH_OPTIM "Build with optimisation" ON)
 option(WITH_ALL_FALLBACKS "Build all generic fallback functions (Useful for Gbench)" OFF)
 option(WITH_REDUCED_MEM "Reduced memory usage for special cases (reduces performance)" OFF)
-option(WITH_NEW_STRATEGIES "Use new strategies" ON)
 option(WITH_CRC32_CHORBA "Enable optimized CRC32 algorithm Chorba" ON)
 option(WITH_NATIVE_INSTRUCTIONS
     "Instruct the compiler to use the full instruction set on this host (gcc/clang -march=native)" OFF)
@@ -678,18 +677,6 @@ if(MSVC)
     add_definitions(-D_CRT_NONSTDC_NO_DEPRECATE)
 endif()
 
-#
-# Enable deflate_quick at level 1
-#
-if(NOT WITH_NEW_STRATEGIES)
-    add_definitions(-DNO_QUICK_STRATEGY)
-endif()
-#
-# Enable deflate_medium at level 4-6
-#
-if(NOT WITH_NEW_STRATEGIES)
-    add_definitions(-DNO_MEDIUM_STRATEGY)
-endif()
 #
 # Enable inflate compilation options
 #
@@ -1718,7 +1705,6 @@ add_feature_info(WITH_BENCHMARKS WITH_BENCHMARKS "Build benchmarks using Google 
 add_feature_info(WITH_BENCHMARK_APPS WITH_BENCHMARK_APPS "Build application benchmarks (currently libpng)")
 add_feature_info(WITH_ALL_FALLBACKS WITH_ALL_FALLBACKS "Build all generic fallback functions")
 add_feature_info(WITH_OPTIM WITH_OPTIM "Build with optimisation")
-add_feature_info(WITH_NEW_STRATEGIES WITH_NEW_STRATEGIES "Use new strategies")
 add_feature_info(WITH_CRC32_CHORBA WITH_CRC32_CHORBA "Use optimized CRC32 algorithm Chorba")
 add_feature_info(WITH_NATIVE_INSTRUCTIONS WITH_NATIVE_INSTRUCTIONS
     "Instruct the compiler to use the full instruction set on this host (gcc/clang -march=native)")

@@ -2,7 +2,6 @@
  * Copyright (C) Hans Kristian Rosbach
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
-#ifndef NO_MEDIUM_STRATEGY
 #include "zbuild.h"
 #include "deflate.h"
 #include "deflate_p.h"
@@ -31,5 +30,3 @@ struct match {
 #define SUFFIX(name) name ## _fizzle
 #define USE_FIZZLE
 #include "deflate_medium_tpl.h"
-
-#endif

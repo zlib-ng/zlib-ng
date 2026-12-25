@@ -26,7 +26,7 @@ jobs:
           - name: Ubuntu GCC Compat No Opt Reduced Mem
             os: ubuntu-latest
             compiler: gcc
-            configure-args: --warn --zlib-compat --without-optimizations --without-new-strategies --with-reduced-mem
+            configure-args: --warn --zlib-compat --without-optimizations --with-reduced-mem
 
           - name: Ubuntu GCC Compat Symbol Prefix
             os: ubuntu-latest
@@ -45,7 +45,7 @@ jobs:
             os: ubuntu-24.04-arm
             cache-key: armel
             compiler: arm-linux-gnueabi-gcc
-            configure-args: --warn --zlib-compat --without-optimizations --without-new-strategies --without-gzfileops
+            configure-args: --warn --zlib-compat --without-optimizations --without-gzfileops
             chost: arm-linux-gnueabi
             packages: qemu-user gcc-arm-linux-gnueabi libc-dev-armel-cross
 
@@ -69,7 +69,7 @@ jobs:
             os: ubuntu-24.04-arm
             cache-key: armhf
             compiler: arm-linux-gnueabihf-gcc
-            configure-args: --warn --zlib-compat --without-optimizations --without-new-strategies
+            configure-args: --warn --zlib-compat --without-optimizations
             chost: arm-linux-gnueabihf
             packages: qemu-user gcc-arm-linux-gnueabihf libc-dev-armhf-cross
 
@@ -81,7 +81,7 @@ jobs:
           - name: Ubuntu GCC AARCH64 Compat No Opt
             os: ubuntu-24.04-arm
             compiler: gcc
-            configure-args: --warn --zlib-compat --without-optimizations --without-new-strategies
+            configure-args: --warn --zlib-compat --without-optimizations
 
           - name: Ubuntu GCC MIPS
             os: ubuntu-24.04
@@ -192,7 +192,7 @@ jobs:
           - name: macOS Clang (Intel) Compat No Opt
             os: macos-26-intel
             compiler: clang
-            configure-args: --warn --zlib-compat --without-optimizations --without-new-strategies
+            configure-args: --warn --zlib-compat --without-optimizations
 
           - name: macOS Clang (ARM64)
             os: macos-latest
@@ -204,7 +204,7 @@ jobs:
             os: macos-latest
             compiler: clang
             cflags: -std=gnu11
-            configure-args: --warn --zlib-compat --without-optimizations --without-new-strategies
+            configure-args: --warn --zlib-compat --without-optimizations
 
           - name: Ubuntu GCC RISCV64
             os: ubuntu-latest
@@ -226,7 +226,7 @@ jobs:
             os: ubuntu-latest
             cache-key: riscv64
             compiler: riscv64-linux-gnu-gcc
-            configure-args: --warn --zlib-compat --without-optimizations --without-new-strategies
+            configure-args: --warn --zlib-compat --without-optimizations
             chost: riscv64-linux-gnu
             packages: qemu-user crossbuild-essential-riscv64
 
@@ -244,7 +244,7 @@ jobs:
             os: ubuntu-latest
             cache-key: loong64
             compiler: loongarch64-linux-gnu-gcc-14
-            configure-args: --warn --static --zlib-compat --without-optimizations --without-new-strategies
+            configure-args: --warn --static --zlib-compat --without-optimizations
             chost: loongarch64-linux-gnu
             packages: qemu-user qemu-user-binfmt gcc-14-loongarch64-linux-gnu g++-14-loongarch64-linux-gnu libc-dev-loong64-cross
             cflags: -static
