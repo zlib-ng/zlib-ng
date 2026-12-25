@@ -36,13 +36,13 @@ jobs:
             deploy-name: win-x86-64-compat
 
           - name: Windows MSVC ARM
-            os: windows-latest
+            os: windows-2022
             compiler: cl
             cmake-args: -A ARM,version=10.0.22621.0
             deploy-name: win-arm
 
           - name: Windows MSVC ARM Compat
-            os: windows-latest
+            os: windows-2022
             compiler: cl
             cmake-args: -A ARM,version=10.0.22621.0 -DZLIB_COMPAT=ON
             deploy-name: win-arm-compat
