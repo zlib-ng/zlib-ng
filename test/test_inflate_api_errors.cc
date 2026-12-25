@@ -393,6 +393,22 @@ TEST(inflate_api_errors, sync_no_input) {
     EXPECT_EQ(PREFIX(inflateEnd)(&strm), Z_OK);
 }
 
+/* inflateSync() with a NULL next_in but a nonzero avail_in:
+ * - rejected with Z_STREAM_ERROR instead of searching through NULL,
+ *   matching inflate() and deflate(). */
+TEST(inflate_api_errors, sync_null_next_in) {
+    PREFIX3(stream) strm = zeroed_stream();
+    ASSERT_EQ(PREFIX(inflateInit2)(&strm, -MAX_WBITS), Z_OK);
+
+    uint8_t output[16];
+    strm.next_in = NULL;
+    strm.avail_in = 8;
+    strm.next_out = output;
+    strm.avail_out = (unsigned int)sizeof(output);
+    EXPECT_EQ(PREFIX(inflateSync)(&strm), Z_STREAM_ERROR);
+    EXPECT_EQ(PREFIX(inflateEnd)(&strm), Z_OK);
+}
+
 /* inflateSync() on input that does not contain the 00 00 ff ff marker:
  * - Z_DATA_ERROR is returned and the searched input is consumed. */
 TEST(inflate_api_errors, sync_no_marker) {

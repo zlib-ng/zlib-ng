@@ -1345,7 +1345,8 @@ int32_t Z_EXPORT PREFIX(inflateSync)(PREFIX3(stream) *strm) {
     unsigned char buf[4];       /* to restore bit buffer to byte string */
 
     /* check parameters */
-    if (inflateStateCheck(strm))
+    if (inflateStateCheck(strm) ||
+        (strm->next_in == NULL && strm->avail_in != 0))
         return Z_STREAM_ERROR;
     state = (struct inflate_state *)strm->state;
     if (strm->avail_in == 0 && state->bits < 8)
