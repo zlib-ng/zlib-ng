@@ -112,7 +112,6 @@ Z_FORCEINLINE static uint32_t crc32_chorba_32768_nondestructive_sse41(uint32_t c
 
     /* We need to mix this in */
     __m128i init_crc = _mm_cvtsi64_si128(~crc);
-    crc = 0;
 
     size_t i = 0;
 
@@ -232,12 +231,11 @@ Z_FORCEINLINE static uint32_t crc32_chorba_32768_nondestructive_sse41(uint32_t c
        *tail_bytes++ = 0;
     }
 
-    ALIGNED_(16) uint64_t final[9] = {0};
-    __m128i next12, next34, next56;
-    next12 = z;
-    next34 = z;
-    next56 = z;
+    __m128i next12 = z;
+    __m128i next34 = z;
+    __m128i next56 = z;
 
+    /* SSE4.1 rounds up to the last 72 bytes, where the scalar tail would need twice the XORs */
     for (; (i + 72 < len); i += 32) {
         __m128i in1in2, in3in4;
         __m128i in1in2_, in3in4_;
@@ -271,26 +269,17 @@ Z_FORCEINLINE static uint32_t crc32_chorba_32768_nondestructive_sse41(uint32_t c
         next56 = _mm_srli_si128(cd4, 8);
     }
 
-    memcpy(final, input+(i / sizeof(uint64_t)), len-i);
-    __m128i *final128 = (__m128i*)final;
-    _mm_store_si128(final128, _mm_xor_si128(_mm_load_si128(final128), next12));
-    ++final128;
-    _mm_store_si128(final128, _mm_xor_si128(_mm_load_si128(final128), next34));
-    ++final128;
-    _mm_store_si128(final128, _mm_xor_si128(_mm_load_si128(final128), next56));
-
-    /* The buffer still owes the last words */
-    for (size_t j = 0; j < (len - i + sizeof(uint64_t) - 1) / sizeof(uint64_t); j++) {
-        final[j] ^= bitbuffer[i / sizeof(uint64_t) + j];
-    }
-
-    /* At most 72 bytes */
-    return ~crc32_copy_small(crc, NULL, (uint8_t*)final, len-i, 72, 0);
+    /* The carry lanes in memory are the words the tail takes, on either word width */
+    ALIGNED_(16) chorba_word_t carry[48 / sizeof(chorba_word_t)];
+    _mm_store_si128((__m128i*)carry, next12);
+    _mm_store_si128((__m128i*)carry + 1, next34);
+    _mm_store_si128((__m128i*)carry + 2, next56);
+    return chorba_small_tail(buf, i, len, (const chorba_word_t*)bitbuffer, SIZE_MAX, CHORBA_CARRY_FROM(carry));
 }
 
 Z_INTERNAL uint32_t crc32_chorba_sse41(uint32_t crc, const uint8_t *buf, size_t len) {
     uintptr_t align_diff = ALIGN_DIFF(buf, 16);
-    /* At most 87 bytes */
+    /* At most 62 bytes, the tail folds anything longer */
     if (len <= align_diff + CHORBA_SMALL_THRESHOLD_64BIT)
         return ~crc32_copy_small(~crc, NULL, buf, len, 15 + CHORBA_SMALL_THRESHOLD_64BIT, 0);
 
