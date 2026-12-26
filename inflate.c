@@ -851,6 +851,15 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
         case CODELENS:
             /* get length and distance code code lengths */
             while (state->have < state->nlen + state->ndist) {
+                /* A code and its extra bits take at most 14 bits. PULLBYTE() adds to hold, so it can't have
+                   bits of a byte that is not counted yet. */
+                if (bits < 14 && have >= 8) {
+                    unsigned bytes = (63 - bits) >> 3;
+                    hold |= (load_64_bits(next, 0) & (((uint64_t)1 << (8 * bytes)) - 1)) << bits;
+                    next += bytes;
+                    have -= bytes;
+                    bits = (bits_t)(bits + 8 * bytes);
+                }
                 for (;;) {
                     here = state->lencode[BITS(state->lenbits)];
                     if (here.bits <= bits) break;
@@ -893,6 +902,13 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                     }
                 }
             }
+
+            /* return unused bytes, but no more than this call loaded */
+            len = MIN((unsigned)bits >> 3, in - have);
+            next -= len;
+            have += len;
+            bits = (bits_t)(bits - 8 * len);
+            hold &= ((uint64_t)1 << bits) - 1;
 
             /* handle error breaks in while */
             if (state->mode == BAD)
