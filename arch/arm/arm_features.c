@@ -5,8 +5,16 @@
 
 #if defined(HAVE_SYS_AUXV_H)
 #  include <sys/auxv.h>
-#  ifdef ARM_ASM_HWCAP
+#  ifdef HAVE_ASM_HWCAP_H
 #    include <asm/hwcap.h>
+#  endif
+#  ifndef AT_HWCAP2
+#    define AT_HWCAP2 26
+#  endif
+#  if defined(ARCH_64BIT) && !defined(HWCAP_CRC32)
+#    define HWCAP_CRC32 (1 << 7)
+#  elif defined(ARCH_32BIT) && !defined(HWCAP2_CRC32)
+#    define HWCAP2_CRC32 (1 << 4)
 #  endif
 #elif defined(__FreeBSD__) && defined(ARCH_64BIT)
 #  include <machine/armreg.h>

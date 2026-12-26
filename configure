@@ -992,6 +992,21 @@ fi
 
 echo >> configure.log
 
+# check for asm/hwcap.h
+cat > $test.c <<EOF
+#include <asm/hwcap.h>
+int main() { return 0; }
+EOF
+if try $CC -c $CFLAGS $test.c; then
+  echo "Checking for asm/hwcap.h... Yes." | tee -a configure.log
+  CFLAGS="${CFLAGS} -DHAVE_ASM_HWCAP_H"
+  SFLAGS="${SFLAGS} -DHAVE_ASM_HWCAP_H"
+else
+  echo "Checking for asm/hwcap.h... No." | tee -a configure.log
+fi
+
+echo >> configure.log
+
 
 
 # if --zlib-compat was requested
