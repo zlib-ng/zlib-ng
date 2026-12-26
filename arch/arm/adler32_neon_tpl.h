@@ -38,11 +38,11 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
 
     /* in case user likes doing a byte at a time, keep it fast */
     if (UNLIKELY(len == 1))
-        return adler32_copy_tail(adler, dst, src, 1, sum2, 1, 1, COPY);
+        return adler32_copy_tail(adler, dst, src, 1, sum2, 1, COPY);
 
     /* in case short lengths are provided, keep it somewhat fast */
     if (UNLIKELY(len < 16))
-        return adler32_copy_tail(adler, dst, src, len, sum2, 1, 15, COPY);
+        return adler32_copy_tail(adler, dst, src, len, sum2, 15, COPY);
 
     uint32_t pair[2];
 
@@ -281,13 +281,16 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
         pair[1] += vaddvq_u32(s2acc);
 #endif
 
+        len -= (n >> 4) << 4;
+        /* The tail reduces the last block, and NMAX_ALIGNED32 leaves room for its 15 bytes */
+        if (len < 16)
+            break;
+
         pair[0] %= BASE;
         pair[1] %= BASE;
-
-        len -= (n >> 4) << 4;
         n = NMAX_ALIGNED32;
     }
 
     /* Process tail (len < 16).  */
-    return adler32_copy_tail(pair[0], dst, src, len, pair[1], len != 0 || align_diff, 15, COPY);
+    return adler32_copy_tail(pair[0], dst, src, len, pair[1], 15, COPY);
 }

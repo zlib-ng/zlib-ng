@@ -41,7 +41,7 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
 
 rem_peel:
     if (len < 16) {
-        return adler32_copy_tail(adler0, dst, src, len, adler1, 1, 15, COPY);
+        return adler32_copy_tail(adler0, dst, src, len, adler1, 15, COPY);
     } else if (len < 32) {
         if (COPY) {
             return adler32_copy_lsx(adler, dst, src, len);
@@ -132,17 +132,18 @@ rem_peel:
         vs3 = __lasx_xvslli_w(vs3, 5);
         vs2 = __lasx_xvadd_w(vs2, vs3);
 
-        adler0 = (adler0 + partial_hsum256(vs1)) % BASE;
-        adler1 = (adler1 + hsum256(vs2)) % BASE;
+        adler0 += partial_hsum256(vs1);
+        adler1 += hsum256(vs2);
+        /* The tail reduces the last block */
+        if (len < 16)
+            goto rem_peel;
+
+        adler0 %= BASE;
+        adler1 %= BASE;
     }
 
     adler = adler0 | (adler1 << 16);
-
-    if (len) {
-        goto rem_peel;
-    }
-
-    return adler;
+    goto rem_peel;
 }
 
 Z_INTERNAL uint32_t adler32_lasx(uint32_t adler, const uint8_t *src, size_t len) {

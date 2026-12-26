@@ -18,11 +18,11 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t* restric
 
     /* in case user likes doing a byte at a time, keep it fast */
     if (UNLIKELY(len == 1))
-        return adler32_copy_tail(adler, dst, src, 1, sum2, 1, 1, COPY);
+        return adler32_copy_tail(adler, dst, src, 1, sum2, 1, COPY);
 
     /* in case short lengths are provided, keep it somewhat fast */
     if (UNLIKELY(len < 16))
-        return adler32_copy_tail(adler, dst, src, len, sum2, 1, 15, COPY);
+        return adler32_copy_tail(adler, dst, src, len, sum2, 15, COPY);
 
     size_t left = len;
     /* Use at most 128 lanes, so that the final sums over all lanes fit in 32 bits. */
@@ -105,8 +105,11 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t* restric
     sum2 %= BASE;
     adler %= BASE;
 
+    if (!left)
+        return adler | (sum2 << 16);
+
     /* Process tail (left < 256). */
-    return adler32_copy_tail(adler, dst, src, left, sum2, left != 0, 255, COPY);
+    return adler32_copy_tail(adler, dst, src, left, sum2, 255, COPY);
 }
 
 Z_INTERNAL uint32_t adler32_rvv(uint32_t adler, const uint8_t *buf, size_t len) {
