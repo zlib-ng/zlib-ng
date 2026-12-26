@@ -367,6 +367,47 @@ macro(check_neon_compiler_flag)
     set(CMAKE_REQUIRED_FLAGS)
 endmacro()
 
+# Check whether the compiler accepts the SVE compile flags and the SVE
+# intrinsics used by the ARM_SVE sources. The flag must also enable SVE in
+# the compiler's preprocessor (__ARM_FEATURE_SVE), otherwise <arm_sve.h>
+# provides no declarations.
+macro(check_sve_compiler_flag)
+    if(NOT NATIVEFLAG)
+        if(CMAKE_C_COMPILER_ID MATCHES "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
+            set(SVEFLAG "-march=armv8.2-a+sve")
+        endif()
+    endif()
+    set(CMAKE_REQUIRED_FLAGS "${SVEFLAG} ${NATIVEFLAG} ${ZNOLTOFLAG}")
+    check_c_source_compiles(
+        "#include <arm_sve.h>
+        svuint16_t f(svuint16_t x) {
+            return svqsub_n_u16(x, 3);
+        }
+        int main(void) { return 0; }"
+        SVE_AVAILABLE FAIL_REGEX "not supported")
+    set(CMAKE_REQUIRED_FLAGS)
+endmacro()
+
+# Check whether the compiler accepts the SVE2 compile flags and the SVE2
+# intrinsics used by the ARM_SVE2 sources (SVE2 widening adds and dot product).
+# SVE2 requires SVE, so the flag must imply both.
+macro(check_sve2_compiler_flag)
+    if(NOT NATIVEFLAG)
+        if(CMAKE_C_COMPILER_ID MATCHES "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
+            set(SVE2FLAG "-march=armv8.2-a+sve2")
+        endif()
+    endif()
+    set(CMAKE_REQUIRED_FLAGS "${SVE2FLAG} ${NATIVEFLAG} ${ZNOLTOFLAG}")
+    check_c_source_compiles(
+        "#include <arm_sve.h>
+        svuint32_t f(svuint32_t acc, svuint8_t a) {
+            return svdot_u32(acc, a, a);
+        }
+        int main(void) { return 0; }"
+        SVE2_AVAILABLE FAIL_REGEX "not supported")
+    set(CMAKE_REQUIRED_FLAGS)
+endmacro()
+
 macro(check_neon_ld4_intrinsics)
     if(NOT NATIVEFLAG)
         if(CMAKE_C_COMPILER_ID MATCHES "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
