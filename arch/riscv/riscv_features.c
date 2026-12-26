@@ -83,9 +83,13 @@ void Z_INTERNAL riscv_check_features(struct riscv_cpu_features *features) {
         // Check that a vuint8m1_t vector is at least 16 bytes and that tail
         // agnostic and mask agnostic mode are supported
         //
+        // Enable V only for this probe, after the OS has reported support.
         __asm__ volatile(
+                ".option push\n\t"
+                ".option arch, +v\n\t"
                 "vsetvli %0, zero, e8, m1, ta, ma\n\t"
-                "csrr %1, vtype"
+                "csrr %1, vtype\n\t"
+                ".option pop"
                 : "=r"(e8m1_vec_len), "=r"(vtype_reg_val));
 
         // The RVV target is supported if the VILL bit of VTYPE (the MSB bit of

@@ -82,20 +82,27 @@ finish_fold:
 }
 
 Z_INTERNAL uint32_t crc32_riscv64_zbc(uint32_t crc, const uint8_t *buf, size_t len) {
-    /* At most 15 bytes */
-    if (len < CLMUL_MIN_LEN) {
-        return ~crc32_copy_small(~crc, NULL, buf, len, CLMUL_MIN_LEN - 1, 0);
+    /* Align buf to an 8-byte boundary before entering 64-bit clmul loads. */
+    uintptr_t align_diff = ALIGN_DIFF(buf, 8);
+    if (len < align_diff + CLMUL_MIN_LEN) {
+        return ~crc32_copy_small(~crc, NULL, buf, len, 7 + CLMUL_MIN_LEN - 1, 0);
     }
 
-    uint64_t unaligned_length = len % CLMUL_CHUNK_LEN;
-    if (unaligned_length) {
+    if (align_diff) {
+        /* At most 7 bytes */
+        crc = ~crc32_copy_small(~crc, NULL, buf, align_diff, 7, 0);
+        buf += align_diff;
+        len -= align_diff;
+    }
+
+    size_t tail_len = len % CLMUL_CHUNK_LEN;
+    size_t clmul_len = len - tail_len;
+    crc = crc32_clmul_impl(~crc, buf, clmul_len);
+    if (tail_len) {
         /* At most 15 bytes */
-        crc = ~crc32_copy_small(~crc, NULL, buf, unaligned_length, CLMUL_CHUNK_LEN - 1, 0);
-        buf += unaligned_length;
-        len -= unaligned_length;
+        crc = crc32_copy_small(crc, NULL, buf + clmul_len, tail_len, CLMUL_CHUNK_LEN - 1, 0);
     }
 
-    crc = crc32_clmul_impl(~crc, buf, len);
     return ~crc;
 }
 
