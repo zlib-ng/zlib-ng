@@ -49,19 +49,7 @@
       requires strm->avail_out >= 258 for each loop to avoid checking for
       output space.
  */
-#ifdef USE_WIDE_COPY
-static void INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
-#else
 void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
-#endif
-#ifdef DISPATCH_WIDE
-    /* Blocks whose length codes allow matches over 34 bytes run the wide-copy
-       instantiation, chosen once per call so the hot loop stays branch-free. */
-    if (((struct inflate_state *)strm->state)->wide_len) {
-        DISPATCH_WIDE(strm, start);
-        return;
-    }
-#endif
     /* start: inflate()'s starting value for strm->avail_out */
     struct inflate_state *state;
     z_const unsigned char *in;  /* local strm->next_in */
@@ -154,6 +142,13 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
        hold, so the refill's load latency overlaps with the table load instead
        of feeding it. */
     REFILL();
+
+#if defined(USE_SAFE_MODE) && !defined(HAVE_MASKED_READWRITE)
+    /* inflateBack() keeps its window right after out, so only inflate() may write past a match */
+    unsigned char *room = beg == window || safe - out < 32 ? NULL : safe - 31;
+#  define COPY_SAFE(from, n) (out = LIKELY((n) <= 32 && out < room && (uintptr_t)out - (uintptr_t)(from) >= 32) \
+        ? (memcpy(out, (from), 32), out + (n)) : chunkcopy_safe(out, (from), (n), safe))
+#endif
 
     /* decode literals and length/distances until end-of-block or not enough
        input data or output space */
@@ -279,21 +274,28 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                     if (UNLIKELY(op < len)) {           /* still need some from output */
                         len -= op;
 #ifndef USE_SAFE_MODE
-                        out = CHUNKCOPY_SAFE(out, from, op, safe);
+                        /* Window reads stay inside the window plus its chunk
+                           padding and the writes have the fast-loop reserve,
+                           so no bounds checks are needed here. */
+                        out = CHUNKCOPY(out, from, op);
                         out = CHUNKUNROLL(out, &dist, &len);
-                        out = CHUNKCOPY_SAFE(out, out - dist, len, safe);
+                        out = CHUNKCOPY(out, out - dist, len);
 #elif defined(HAVE_MASKED_READWRITE)
                         out = CHUNKCOPY_SAFE(out, from, op, safe);
                         out = CHUNKCOPY_SAFE(out, out - dist, len, safe);
 #else
-                        out = chunkcopy_safe(out, from, op, safe);
-                        out = chunkcopy_safe(out, out - dist, len, safe);
+                        COPY_SAFE(from, op);
+                        COPY_SAFE(out - dist, len);
 #endif
                     } else {
-#if !defined(USE_SAFE_MODE) || defined(HAVE_MASKED_READWRITE)
+#ifndef USE_SAFE_MODE
+                        /* Whole match from the window, same padding and
+                           reserve argument as above. */
+                        out = CHUNKCOPY(out, from, len);
+#elif defined(HAVE_MASKED_READWRITE)
                         out = CHUNKCOPY_SAFE(out, from, len, safe);
 #else
-                        out = chunkcopy_safe(out, from, len, safe);
+                        COPY_SAFE(from, len);
 #endif
                     }
                 } else {
@@ -303,19 +305,14 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                        so unroll and roundoff operations can write beyond `out+len` so long
                        as they stay within 258 bytes of `out`.
                     */
-#ifdef USE_WIDE_COPY
                     if (LIKELY(dist >= len || dist >= 2 * CHUNKSIZE()))
                         out = DOUBLECHUNKCOPY(out, out - dist, len);
-#else
-                    if (LIKELY(dist >= len || dist > CHUNKSIZE()))
-                        out = CHUNKCOPY(out, out - dist, len);
-#endif
                     else
                         out = CHUNKMEMSET(out, out - dist, len);
 #elif defined(HAVE_MASKED_READWRITE)
                     out = CHUNKCOPY_SAFE(out, out - dist, len, safe);
 #else
-                    out = chunkcopy_safe(out, out - dist, len, safe);
+                    COPY_SAFE(out - dist, len);
 #endif
                 }
             } else if (UNLIKELY((op & 64) == 0)) {          /* 2nd level distance code */
@@ -375,8 +372,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 
  // Cleanup
 #undef INFLATE_FAST
-#undef DISPATCH_WIDE
-#undef USE_WIDE_COPY
+#undef COPY_SAFE
 
 /* The chunkset macros are shared by every instantiation, so they can only be
    released once the safe one, which is emitted last, has been emitted. */
