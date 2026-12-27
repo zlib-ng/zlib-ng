@@ -53,9 +53,11 @@ static inline void inf_chksum(PREFIX3(stream) *strm, const uint8_t *src, uint32_
 #ifdef WHOLE_TABLE
 /* Building the whole table costs more than it saves in small blocks. A fixed or dynamic block uses it when the
    previous one took at least WHOLE_MIN_BLOCK bytes of input, and the first one when at least WHOLE_MIN_INPUT
-   bytes are available. No block does with little output space, where inflate_fast() would hardly get to it. */
+   bytes are available. No block does with WHOLE_MIN_OUTPUT bytes of output space or less, where inflate_fast()
+   would hardly get to it. */
 #define WHOLE_MIN_BLOCK 1024
 #define WHOLE_MIN_INPUT 2048
+#define WHOLE_MIN_OUTPUT 1024
 
 static void whole_reset(struct inflate_state *state) {
     state->whole_fixed = 0;
@@ -65,7 +67,7 @@ static void whole_reset(struct inflate_state *state) {
 
 /* Choose whether the fixed or dynamic block that starts after pos bytes of input uses the whole table */
 static void whole_start(struct inflate_state *state, size_t pos, unsigned have, uint32_t out) {
-    if (out <= 2 * WHOLE_NEAR)
+    if (out <= WHOLE_MIN_OUTPUT)
         state->whole_on = 0;
     else if (state->block_start != SIZE_MAX)
         state->whole_on = pos - state->block_start >= WHOLE_MIN_BLOCK;

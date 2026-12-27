@@ -56,10 +56,6 @@
 #  include "inffast_tpl.h"
 #  undef USE_WHOLE
 #  define CALL_WHOLE
-/* There is input and output for one more whole entry than inflate_fast() needs, and beg is above any distance */
-#  define WHOLE_FITS() \
-    (state->whole_on && strm->avail_in >= INFLATE_FAST_MIN_HAVE + WHOLE_MORE_HAVE && \
-     strm->avail_out >= INFLATE_FAST_MIN_LEFT + WHOLE_LONGEST && (uintptr_t)beg > WHOLE_FARTHEST)
 #endif
 
 #ifdef USE_WHOLE
@@ -107,17 +103,28 @@ static inline void wholecopy(uint8_t *out, const uint8_t *from, uint8_t *out2, u
     }
 }
 
+/* Where a whole entry may copy from: anywhere without a check, this call's output, or that and the window */
+#define WHOLE_ANY 0
+#define WHOLE_OUTPUT 1
+#define WHOLE_WINDOW 2
+
 /* Write one whole entry and drop its bits, or return 0 and change nothing when the entry needs the
-   full decode or, if checked, reaches back past this call's output. */
+   full decode or copies from elsewhere than where allows. */
 static Z_FORCEINLINE int whole_entry(const whole_code *w, size_t total, unsigned char **out,
-                                     const unsigned char *beg, uint64_t *hold, bits_t *bits, int checked) {
+                                     const unsigned char *beg, uint64_t *hold, bits_t *bits, int where,
+                                     uintptr_t oldest, uintptr_t shift) {
     /* Read every field before the copy, whose stores the compiler can't tell apart from the table */
     size_t count = w->count, adv = w->adv;
     intptr_t low = (int16_t)w->low;    /* sign-extended, so ~low is the mask */
     if (LIKELY((total & WHOLE_SPLIT_FLAG) == 0)) {
         /* Doesn't wrap, since inflate_fast() calls inflate_fast_whole() only when beg is above any distance */
         uintptr_t from = (uintptr_t)*out + (uintptr_t)(intptr_t)(int16_t)w->base - ((size_t)(*hold >> w->before) & ~(size_t)low);
-        if (LIKELY(!checked || from >= (uintptr_t)beg)) {
+        /* A source before beg has to be in the newer part of the window, and not run on into the output */
+        int fits = where == WHOLE_ANY || (where == WHOLE_OUTPUT ? from >= (uintptr_t)beg :
+            (from >= oldest) & ((uintptr_t)beg - 1 - from >= adv - 1));
+        if (LIKELY(fits)) {
+            if (where == WHOLE_WINDOW)
+                from += from < (uintptr_t)beg ? shift : 0;
             wholecopy(*out + count, (const uint8_t *)from, *out, (uint64_t)low);
             *out += adv;
             *hold >>= total;
@@ -193,6 +200,9 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     whole_table const *wcode;   /* local &state->whole */
     uintptr_t in_cap, out_cap;  /* the bounds of a pass count, rounded up to whole passes */
     uintptr_t far;              /* past this, no whole entry reaches back before beg */
+    size_t newer;               /* bytes in the newer part of the window, which starts at window */
+    uintptr_t oldest;           /* where that part would start if it ended at beg */
+    uintptr_t shift;            /* from there to window */
     const whole_code *w;        /* retrieved whole entry */
 #endif
     unsigned op;                /* code bits, operation, extra bits, or */
@@ -215,16 +225,11 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     end = safe - INFLATE_FAST_MIN_LEFT + 1;
 #endif
 #ifdef CALL_WHOLE
-    if (WHOLE_FITS()) {
-        /* Matches that start in the window take the full decode. With little output so far that is most of them,
-           so the first WHOLE_NEAR bytes are decoded here, unless the window is empty. */
-        size_t done = (size_t)(out - beg), near = state->whave == 0 ? 0 : WHOLE_NEAR;
-        if (done >= near) {
-            inflate_fast_whole(strm, start);
-            return;
-        }
-        if ((size_t)(end - out) > near - done)
-            end = out + (near - done);
+    /* There is input and output for one more whole entry than inflate_fast() needs, and beg is above any distance */
+    if (state->whole_on && strm->avail_in >= INFLATE_FAST_MIN_HAVE + WHOLE_MORE_HAVE &&
+        strm->avail_out >= INFLATE_FAST_MIN_LEFT + WHOLE_LONGEST && (uintptr_t)beg > WHOLE_FARTHEST) {
+        inflate_fast_whole(strm, start);
+        return;
     }
 #endif
     wsize = state->wsize;
@@ -244,6 +249,9 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     in_cap = (uintptr_t)last + 7;
     out_cap = (uintptr_t)end + 2 * WHOLE_LONGEST - 1;
     far = (uintptr_t)beg + WHOLE_FARTHEST;
+    newer = wnext == 0 ? whave : wnext;
+    oldest = (uintptr_t)beg - newer;
+    shift = (uintptr_t)window - oldest;
 #endif
     lmask = (1U << state->lenbits) - 1;
     dmask = (1U << state->distbits) - 1;
@@ -272,7 +280,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
            distance path refills to at least MAX_BITS + MAX_DIST_EXTRA_BITS + MAX_LEN_ROOT_BITS
            before consuming at most MAX_BITS + MAX_DIST_EXTRA_BITS. */
 #ifdef USE_WHOLE
-#define WHOLE_LOOP(checked) \
+#define WHOLE_LOOP(where) \
         WHOLE_INDEX_SETUP(); \
         WHOLE_TOTAL_SETUP(); \
         for (;;) { \
@@ -282,26 +290,41 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                 size_t at = WHOLE_INDEX(hold); \
                 REFILL(); \
                 w = &wcode->entry[at]; \
-                if (UNLIKELY(!whole_entry(w, WHOLE_TOTAL(at), &out, beg, &hold, &bits, checked))) \
-                    goto whole_done_##checked; \
+                if (UNLIKELY(!whole_entry(w, WHOLE_TOTAL(at), &out, beg, &hold, &bits, where, oldest, shift))) \
+                    goto whole_done_##where; \
                 at = WHOLE_INDEX(hold); \
                 w = &wcode->entry[at]; \
-                if (UNLIKELY(!whole_entry(w, WHOLE_TOTAL(at), &out, beg, &hold, &bits, checked))) { \
+                if (UNLIKELY(!whole_entry(w, WHOLE_TOTAL(at), &out, beg, &hold, &bits, where, oldest, shift))) { \
                     REFILL();       /* the full decode then always starts from a refill */ \
-                    goto whole_done_##checked; \
+                    goto whole_done_##where; \
                 } \
             } while ((ptrdiff_t)--passes > 0);      /* 0 when the first refill used up the input: one pass */ \
             if (UNLIKELY(in >= last || out >= end)) \
                 goto leave; \
         } \
-        whole_done_##checked:
+        whole_done_##where:
         /* No whole entry reaches back further than WHOLE_FARTHEST */
         if ((uintptr_t)out >= far) {
-            WHOLE_LOOP(0);
+            WHOLE_LOOP(WHOLE_ANY);
+        } else if (whave == 0) {
+            WHOLE_LOOP(WHOLE_OUTPUT);
         } else {
-            WHOLE_LOOP(1);
+            WHOLE_LOOP(WHOLE_WINDOW);
         }
 #undef WHOLE_LOOP
+        if (w->total < WHOLE_SPLIT) {       /* reaches back past the newer part of the window */
+            intptr_t low = (int16_t)w->low;
+            size_t back = oldest - ((uintptr_t)out + (uintptr_t)(intptr_t)(int16_t)w->base -
+                                    ((size_t)(hold >> w->before) & ~(size_t)low));
+            if (LIKELY(back >= w->adv && back <= whave - newer)) {
+                op = w->total;
+                wholecopy(out + w->count, window + wsize - back, out, (uint64_t)low);
+                out += w->adv;
+                hold >>= op;
+                bits -= (bits_t)op;
+                continue;
+            }
+        }
         if (w->total > WHOLE_SPLIT) {       /* a length code: its distance takes the full decode */
             len = w->base + (unsigned)((hold >> w->before) & w->low);
             TRACE_LENGTH(len);
@@ -514,10 +537,6 @@ leave:
     Assert(bits <= 32, "Remaining bits greater than 32");
     state->hold = (uint32_t)hold;
     state->bits = bits;
-#ifdef CALL_WHOLE
-    if (state->mode == LEN && WHOLE_FITS())
-        inflate_fast_whole(strm, start);
-#endif
     return;
 }
 
@@ -539,7 +558,6 @@ leave:
 #ifndef USE_WHOLE
 #  undef INFLATE_FAST
 #  undef CALL_WHOLE
-#  undef WHOLE_FITS
 #endif
 #undef COPY_SAFE
 
