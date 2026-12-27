@@ -1212,6 +1212,33 @@ TEST(deflate_api_errors, deflate_set_params_unknown_param) {
     EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
 }
 
+/* zng_deflateSetParams setting Z_DEFLATE_REPRODUCIBLE to the value it already has:
+ * - accepted with Z_OK, both before and after data has been compressed;
+ * - the stream remains usable and ends cleanly. */
+TEST(deflate_api_errors, deflate_set_params_reproducible_unchanged) {
+    for (int32_t value = 0; value <= 1; value++) {
+        PREFIX3(stream) strm;
+        uint8_t in[16] = {0};
+        uint8_t out[128];
+        ASSERT_EQ(init_deflate(&strm, MAX_WBITS), Z_OK);
+        zng_deflate_param_value params[1];
+        memset(params, 0, sizeof(params));
+        params[0].param = Z_DEFLATE_REPRODUCIBLE;
+        params[0].buf = &value;
+        params[0].size = sizeof(value);
+        EXPECT_EQ(zng_deflateSetParams(&strm, params, 1), Z_OK);
+        EXPECT_EQ(zng_deflateSetParams(&strm, params, 1), Z_OK);
+
+        strm.next_in = in;
+        strm.avail_in = sizeof(in);
+        strm.next_out = out;
+        strm.avail_out = sizeof(out);
+        EXPECT_EQ(PREFIX(deflate)(&strm, Z_FINISH), Z_STREAM_END);
+        EXPECT_EQ(zng_deflateSetParams(&strm, params, 1), Z_OK);
+        EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
+    }
+}
+
 #endif /* ZLIB_COMPAT */
 
 /* ========================================================================== */

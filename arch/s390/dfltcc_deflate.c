@@ -362,7 +362,7 @@ int Z_INTERNAL PREFIX(dfltcc_deflate_done)(PREFIX3(streamp) strm, int flush) {
 int Z_INTERNAL PREFIX(dfltcc_can_set_reproducible)(PREFIX3(streamp) strm, int reproducible) {
     deflate_state *state = (deflate_state *)strm->state;
 
-    return reproducible != state->reproducible && !dfltcc_was_deflate_used(strm);
+    return reproducible == state->reproducible || !dfltcc_was_deflate_used(strm);
 }
 
 /*
