@@ -15,7 +15,8 @@
 #  define Z_TARGET_CRC
 #endif
 #ifdef ARM_PMULL_EOR3
-#  define Z_TARGET_PMULL_EOR3 Z_TARGET("+crc+crypto+sha3")
+/* Without the commas, Clang before 16 can't inline Z_TARGET_CRC functions into these */
+#  define Z_TARGET_PMULL_EOR3 Z_TARGET("+crc,+crypto,+sha3")
 #else
 #  define Z_TARGET_PMULL_EOR3
 #endif
