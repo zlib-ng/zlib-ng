@@ -51,8 +51,27 @@ static inline void inf_chksum(PREFIX3(stream) *strm, const uint8_t *src, uint32_
 }
 
 #ifdef WHOLE_TABLE
+/* Building the whole table costs more than it saves in small blocks. A fixed or dynamic block uses it when the
+   previous one took at least WHOLE_MIN_BLOCK bytes of input, and the first one when at least WHOLE_MIN_INPUT
+   bytes are available. No block does with little output space, where inflate_fast() would hardly get to it. */
+#define WHOLE_MIN_BLOCK 1024
+#define WHOLE_MIN_INPUT 2048
+
 static void whole_reset(struct inflate_state *state) {
     state->whole_fixed = 0;
+    state->whole_on = 0;
+    state->block_start = SIZE_MAX;
+}
+
+/* Choose whether the fixed or dynamic block that starts after pos bytes of input uses the whole table */
+static void whole_start(struct inflate_state *state, size_t pos, unsigned have, uint32_t out) {
+    if (out <= 2 * WHOLE_NEAR)
+        state->whole_on = 0;
+    else if (state->block_start != SIZE_MAX)
+        state->whole_on = pos - state->block_start >= WHOLE_MIN_BLOCK;
+    else
+        state->whole_on = have >= WHOLE_MIN_INPUT;
+    state->block_start = pos;
 }
 
 /* Build the whole table for the fixed codes, which leave state->codes free to use here */
@@ -62,7 +81,7 @@ static void whole_fixed_codes(struct inflate_state *state) {
     unsigned bits = state->lenbits;
     unsigned sym = 0;
 
-    if (state->whole_fixed)
+    if (!state->whole_on || state->whole_fixed)
         return;
 
     while (sym < 144) lens[sym++] = 8;
@@ -78,12 +97,28 @@ static void whole_fixed_codes(struct inflate_state *state) {
 
 /* Build the whole table for a dynamic block, once the literal/length table is done */
 static void whole_dynamic_codes(struct inflate_state *state) {
+    unsigned space = 0;
+
+    if (!state->whole_on)
+        return;
+
+    /* Whole matches are what saves time. When the length codes take under a sixteenth of the code space, as in
+       data that is already compressed, there are too few. */
+    for (unsigned sym = 257; sym < state->nlen; sym++) {
+        if (state->lens[sym] != 0 && state->lens[sym] <= state->lenbits)
+            space += 1U << (state->lenbits - state->lens[sym]);
+    }
+    state->whole_on = space >= (1U << state->lenbits) / 16;
+    if (!state->whole_on)
+        return;
+
     zng_inflate_whole(&state->whole, state->lens, state->nlen, state->ndist, state->lencode,
                       state->lenbits, state->work, state->revs);
     state->whole_fixed = 0;
 }
 #else
 #  define whole_reset(state) do {} while (0)
+#  define whole_start(state, pos, have, out) do {} while (0)
 #  define whole_fixed_codes(state) do {} while (0)
 #  define whole_dynamic_codes(state) do {} while (0)
 #endif
@@ -775,6 +810,8 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 break;
             }
             NEEDBITS(3);
+            if (BITS(3) >> 1)                   /* not a stored block */
+                whole_start(state, strm->total_in + (in - have), have, out);
             state->last = BITS(1);
             DROPBITS(1);
             switch (BITS(2)) {

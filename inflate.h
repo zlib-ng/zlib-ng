@@ -157,6 +157,8 @@ struct ALIGNED_(64) inflate_state {
 #endif
 #ifdef WHOLE_TABLE
     int whole_fixed;            /* whole holds the fixed codes */
+    int whole_on;               /* whole is set up for this block */
+    size_t block_start;         /* input count where the last fixed or dynamic block began, or SIZE_MAX */
     whole_table whole;          /* whole literals and matches, for inflate_fast() */
 #endif
 #ifdef ARCH_32BIT

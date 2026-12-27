@@ -58,7 +58,7 @@
 #  define CALL_WHOLE
 /* There is input and output for one more whole entry than inflate_fast() needs, and beg is above any distance */
 #  define WHOLE_FITS() \
-    (strm->avail_in >= INFLATE_FAST_MIN_HAVE + WHOLE_MORE_HAVE && \
+    (state->whole_on && strm->avail_in >= INFLATE_FAST_MIN_HAVE + WHOLE_MORE_HAVE && \
      strm->avail_out >= INFLATE_FAST_MIN_LEFT + WHOLE_LONGEST && (uintptr_t)beg > WHOLE_FARTHEST)
 #endif
 
