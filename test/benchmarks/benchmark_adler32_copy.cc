@@ -130,8 +130,8 @@ public:
 #define BENCHMARK_ADLER32_COPY(name, hashfunc, copyfunc, support_flag) \
     BENCHMARK_ADLER32_COPY_MISALIGNED(name, copyfunc, support_flag); \
     BENCHMARK_ADLER32_COPY_ALIGNED(name, copyfunc, support_flag); \
-    BENCHMARK_ADLER32_MEMCPY_MISALIGNED(name, copyfunc, support_flag); \
-    BENCHMARK_ADLER32_MEMCPY_ALIGNED(name, copyfunc, support_flag);
+    BENCHMARK_ADLER32_MEMCPY_MISALIGNED(name, hashfunc, support_flag); \
+    BENCHMARK_ADLER32_MEMCPY_ALIGNED(name, hashfunc, support_flag);
 #else
 #define BENCHMARK_ADLER32_COPY(name, hashfunc, copyfunc, support_flag) \
     BENCHMARK_ADLER32_COPY_ONLY(name, copyfunc, support_flag)
@@ -175,7 +175,7 @@ BENCHMARK_ADLER32_COPY(ssse3, adler32_ssse3, adler32_copy_ssse3, test_cpu_featur
 BENCHMARK_ADLER32_COPY_ONLY(sse42, adler32_copy_sse42, test_cpu_features.x86.has_sse42);
 #endif
 #ifdef X86_AVX2
-BENCHMARK_ADLER32_COPY(avx2, adler32_avx, adler32_copy_avx2, test_cpu_features.x86.has_avx2);
+BENCHMARK_ADLER32_COPY(avx2, adler32_avx2, adler32_copy_avx2, test_cpu_features.x86.has_avx2);
 #endif
 /*
 #ifdef X86_AVX2VNNI

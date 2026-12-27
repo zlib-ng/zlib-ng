@@ -129,8 +129,8 @@ public:
 #define BENCHMARK_CRC32_COPY(name, hashfunc, copyfunc, support_flag) \
     BENCHMARK_CRC32_COPY_MISALIGNED(name, copyfunc, support_flag); \
     BENCHMARK_CRC32_COPY_ALIGNED(name, copyfunc, support_flag); \
-    BENCHMARK_CRC32_MEMCPY_MISALIGNED(name, copyfunc, support_flag); \
-    BENCHMARK_CRC32_MEMCPY_ALIGNED(name, copyfunc, support_flag);
+    BENCHMARK_CRC32_MEMCPY_MISALIGNED(name, hashfunc, support_flag); \
+    BENCHMARK_CRC32_MEMCPY_ALIGNED(name, hashfunc, support_flag);
 #else
 #define BENCHMARK_CRC32_COPY(name, hashfunc, copyfunc, support_flag) \
     BENCHMARK_CRC32_COPY_ONLY(name, copyfunc, support_flag)
@@ -170,7 +170,7 @@ BENCHMARK_CRC32_COPY(chorba, crc32_chorba, crc32_copy_chorba, 1)
     BENCHMARK_CRC32_COPY(power8, crc32_power8, crc32_copy_power8, test_cpu_features.power.has_arch_2_07)
 #  endif
 #  ifdef RISCV_CRC32_ZBC
-    BENCHMARK_CRC32_COPY(riscv, crc32_riscv, crc32_copy_riscv64_zbc, test_cpu_features.riscv.has_zbc)
+    BENCHMARK_CRC32_COPY(riscv, crc32_riscv64_zbc, crc32_copy_riscv64_zbc, test_cpu_features.riscv.has_zbc)
 #  endif
 #  ifdef S390_VX
     BENCHMARK_CRC32_COPY(vx, crc32_s390_vx, crc32_copy_s390_vx, test_cpu_features.s390.has_vx)
