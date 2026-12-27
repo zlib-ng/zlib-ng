@@ -310,66 +310,78 @@ Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8
 Z_INTERNAL uint32_t crc32_chorba_32768_nondestructive(uint32_t crc, const uint8_t *buf, size_t len) {
     /* The calling function ensured that this is aligned correctly */
     const uint64_t* input = (const uint64_t*)buf;
-    uint64_t bitbuffer[32768 / sizeof(uint64_t)];
-    memset(bitbuffer, 0, 32768);
+    uint64_t storage[32768 / sizeof(uint64_t)];
+    uint64_t *bitbuffer = storage;
+    /* The main loop assigns eight words at offset 300 before later rounds read them. */
+    memset(bitbuffer, 0, 300 * sizeof(*bitbuffer));
     bitbuffer[0] = Z_U64_TO_LE(~crc);
+#ifdef ARCH_POWER
+    /* Keep GCC from folding the scratch base into large stack offsets in the loop. */
+    Z_TOUCH(bitbuffer);
+#endif
 
     crc = 0;
 
     size_t i = 0;
 
-    for(; i + 300*8+64 < len; i += 64) {
-        uint64_t in1, in2, in3, in4;
-        uint64_t in5, in6, in7, in8;
-        size_t in_offset = (i/8);
+    uint64_t *bp = bitbuffer;
+    const uint64_t *ip = input;
+    for (; i + 300 * 8 + 64 < len; i += 64, bp += 8, ip += 8) {
+#ifdef ARCH_POWER
+        /* Keep the four tap offsets relative to one moving base register. */
+        Z_TOUCH(bp);
+#endif
+        uint64_t in0 = ip[0] ^ bp[0];
+        uint64_t in1 = ip[1] ^ bp[1];
+        uint64_t in2 = ip[2] ^ bp[2];
+        uint64_t in3 = ip[3] ^ bp[3];
+        uint64_t in4 = ip[4] ^ bp[4];
+        uint64_t in5 = ip[5] ^ bp[5];
+        uint64_t in6 = ip[6] ^ bp[6];
+        uint64_t in7 = ip[7] ^ bp[7];
 
-        in1 = input[i / sizeof(uint64_t) + 0] ^ bitbuffer[in_offset + 0];
-        in2 = input[i / sizeof(uint64_t) + 1] ^ bitbuffer[in_offset + 1];
-        in3 = input[i / sizeof(uint64_t) + 2] ^ bitbuffer[in_offset + 2];
-        in4 = input[i / sizeof(uint64_t) + 3] ^ bitbuffer[in_offset + 3];
-        in5 = input[i / sizeof(uint64_t) + 4] ^ bitbuffer[in_offset + 4];
-        in6 = input[i / sizeof(uint64_t) + 5] ^ bitbuffer[in_offset + 5];
-        in7 = input[i / sizeof(uint64_t) + 6] ^ bitbuffer[in_offset + 6];
-        in8 = input[i / sizeof(uint64_t) + 7] ^ bitbuffer[in_offset + 7];
+        bp[145] ^= in0;
+        bp[146] ^= in1;
+        bp[147] ^= in2;
+        bp[148] ^= in3;
+        bp[149] ^= in4;
+        bp[150] ^= in5;
+        bp[151] ^= in6;
+        bp[152] ^= in7;
 
-        // [0, 145, 183, 211]
+        bp[183] ^= in0;
+        bp[184] ^= in1;
+        bp[185] ^= in2;
+        bp[186] ^= in3;
+        bp[187] ^= in4;
+        bp[188] ^= in5;
+        bp[189] ^= in6;
+        bp[190] ^= in7;
 
-        bitbuffer[(i/8 + 0 + 145)] ^= in1;
-        bitbuffer[(i/8 + 1 + 145)] ^= in2;
-        bitbuffer[(i/8 + 2 + 145)] ^= in3;
-        bitbuffer[(i/8 + 3 + 145)] ^= in4;
-        bitbuffer[(i/8 + 4 + 145)] ^= in5;
-        bitbuffer[(i/8 + 5 + 145)] ^= in6;
-        bitbuffer[(i/8 + 6 + 145)] ^= in7;
-        bitbuffer[(i/8 + 7 + 145)] ^= in8;
+        bp[211] ^= in0;
+        bp[212] ^= in1;
+        bp[213] ^= in2;
+        bp[214] ^= in3;
+        bp[215] ^= in4;
+        bp[216] ^= in5;
+        bp[217] ^= in6;
+        bp[218] ^= in7;
 
-        bitbuffer[(i/8 + 0 + 183)] ^= in1;
-        bitbuffer[(i/8 + 1 + 183)] ^= in2;
-        bitbuffer[(i/8 + 2 + 183)] ^= in3;
-        bitbuffer[(i/8 + 3 + 183)] ^= in4;
-        bitbuffer[(i/8 + 4 + 183)] ^= in5;
-        bitbuffer[(i/8 + 5 + 183)] ^= in6;
-        bitbuffer[(i/8 + 6 + 183)] ^= in7;
-        bitbuffer[(i/8 + 7 + 183)] ^= in8;
-
-        bitbuffer[(i/8 + 0 + 211)] ^= in1;
-        bitbuffer[(i/8 + 1 + 211)] ^= in2;
-        bitbuffer[(i/8 + 2 + 211)] ^= in3;
-        bitbuffer[(i/8 + 3 + 211)] ^= in4;
-        bitbuffer[(i/8 + 4 + 211)] ^= in5;
-        bitbuffer[(i/8 + 5 + 211)] ^= in6;
-        bitbuffer[(i/8 + 6 + 211)] ^= in7;
-        bitbuffer[(i/8 + 7 + 211)] ^= in8;
-
-        bitbuffer[(i/8 + 0 + 300)] = in1;
-        bitbuffer[(i/8 + 1 + 300)] = in2;
-        bitbuffer[(i/8 + 2 + 300)] = in3;
-        bitbuffer[(i/8 + 3 + 300)] = in4;
-        bitbuffer[(i/8 + 4 + 300)] = in5;
-        bitbuffer[(i/8 + 5 + 300)] = in6;
-        bitbuffer[(i/8 + 6 + 300)] = in7;
-        bitbuffer[(i/8 + 7 + 300)] = in8;
+        bp[300] = in0;
+        bp[301] = in1;
+        bp[302] = in2;
+        bp[303] = in3;
+        bp[304] = in4;
+        bp[305] = in5;
+        bp[306] = in6;
+        bp[307] = in7;
     }
+
+    /* Clear the unwritten tail, rounding up to include the last partial word. */
+    size_t end_word = (len + 7) / 8;
+    size_t first_unwritten = i / 8 + 300;
+    if (first_unwritten < end_word)
+        memset(bitbuffer + first_unwritten, 0, (end_word - first_unwritten) * sizeof(*bitbuffer));
 
     uint64_t next1_64 = 0;
     uint64_t next2_64 = 0;
