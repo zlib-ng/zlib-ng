@@ -515,8 +515,9 @@ int32_t Z_EXPORT PREFIX(inflateBack)(PREFIX3(stream) *strm, PREFIX(in_func) in, 
                     copy = MIN(copy, state->length);
                     put = chunkcopy_safe(put, from, copy, put + left);
                 } else {
+                    /* The bytes after the match are still window history, so don't write past it. */
                     copy = MIN(state->length, left);
-                    put = FUNCTABLE_CALL(chunkmemset_safe)(put, put - state->offset, copy, left);
+                    put = FUNCTABLE_CALL(chunkmemset_safe)(put, put - state->offset, copy, copy);
                 }
                 state->length -= copy;
                 left -= copy;

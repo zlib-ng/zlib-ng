@@ -320,3 +320,70 @@ TEST(inflate_back_distance, match_inside_output) {
     EXPECT_EQ(decoded[2], 0xa5);
     EXPECT_EQ(decoded[3], 0xa5);
 }
+
+/* Test that the MATCH state writes nothing past the end of a match. The window is
+ * also the output, so the bytes after the match are history that a match with a
+ * distance close to the window size still needs. */
+TEST_F(inflate_back, match_state_keeps_history) {
+    const uint32_t stored_len = wsize - 10;
+    const uint32_t near_len = 15;           /* wraps around the end of the window */
+    const uint32_t near_dist = 2;
+    const uint32_t far_len = 10;            /* copies from right after the first match */
+    const uint32_t far_dist = wsize - 1;
+    const uint32_t total_len = stored_len + near_len + far_len;
+    const uint32_t padding = 32;            /* enough input for inflate_fast() */
+    int err;
+
+    uint32_t seed = 0x12345678;
+    for (uint32_t i = 0; i < stored_len; i++) {
+        seed = seed * 1103515245 + 12345;
+        original[i] = (uint8_t)(seed >> 16);
+    }
+    for (uint32_t i = stored_len; i < stored_len + near_len; i++)
+        original[i] = original[i - near_dist];
+    for (uint32_t i = stored_len + near_len; i < total_len; i++)
+        original[i] = original[i - far_dist];
+
+    raw_bits header;
+    header.put(0, 8);                       /* stored block, padded to a byte */
+    header.put(stored_len, 16);             /* LEN */
+    header.put(0xffffu ^ stored_len, 16);   /* NLEN */
+
+    raw_bits matches;
+    matches.put(1, 1);                      /* final */
+    matches.put(1, 2);                      /* fixed */
+    matches.huff(267 - 256, 7);             /* length symbol 267: 15 or 16 bytes */
+    matches.put(near_len - 15, 1);
+    matches.huff(near_dist - 1, 5);
+    matches.huff(264 - 256, 7);             /* length symbol 264: 10 bytes */
+    matches.huff(17, 5);                    /* distance symbol 17: 385 to 512 */
+    matches.put(far_dist - 385, 7);
+    matches.huff(0, 7);                     /* end of block */
+
+    const uint32_t compressed_size = header.size() + stored_len + matches.size() + padding;
+    compressed = (uint8_t *)calloc(1, compressed_size);
+    ASSERT_NE(compressed, nullptr);
+    memcpy(compressed, header.data, header.size());
+    memcpy(compressed + header.size(), original, stored_len);
+    memcpy(compressed + header.size() + stored_len, matches.data, matches.size());
+
+    PREFIX3(stream) strm;
+    memset(&strm, 0, sizeof(strm));
+    err = PREFIX(inflateBackInit)(&strm, wbits, window);
+    ASSERT_EQ(err, Z_OK);
+
+    strm.next_in = compressed;
+    strm.avail_in = compressed_size;
+
+    struct output_state out_state;
+    out_state.buf = decompressed;
+    out_state.size = data_size;
+    out_state.pos = 0;
+
+    err = PREFIX(inflateBack)(&strm, pull_all, &strm, push_all, &out_state);
+    EXPECT_EQ(err, Z_STREAM_END);
+    PREFIX(inflateBackEnd)(&strm);
+
+    EXPECT_EQ(out_state.pos, (size_t)total_len);
+    EXPECT_EQ(memcmp(decompressed, original, total_len), 0);
+}
