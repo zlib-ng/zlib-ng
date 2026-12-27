@@ -33,21 +33,23 @@
 #elif defined(__arm__) || defined(__arm) || defined(_M_ARM) || defined(__TARGET_ARCH_ARM)
 #  define ARCH_ARM
 #  define ARCH_32BIT
-#  if defined(__ARM64_ARCH_8__) || defined(__ARM_ARCH_8A__) || defined(__ARMv8__) || defined(__ARMv8_A__)
+#  if __ARM_ARCH == 9
+#    define ARCH_NAME "armv9"
+#  elif defined(__ARM64_ARCH_8__) || defined(__ARM_ARCH_8A__) || defined(__ARMv8__) || defined(__ARMv8_A__) || __ARM_ARCH == 8
 #    define ARCH_NAME "armv8"
-#  elif defined(__ARM_ARCH_7__) || defined(__ARM_ARCH_7A__) || defined(__ARM_ARCH_7R__) || defined(__ARM_ARCH_7M__)
+#  elif defined(__ARM_ARCH_7__) || defined(__ARM_ARCH_7A__) || defined(__ARM_ARCH_7R__) || defined(__ARM_ARCH_7M__) || __ARM_ARCH == 7
 #    define ARCH_NAME "armv7"
 #  elif defined(__ARM_ARCH_6__) || defined(__ARM_ARCH_6J__) || defined(__ARM_ARCH_6T2__) || \
         defined(__ARM_ARCH_6Z__) || defined(__ARM_ARCH_6K__) || defined(__ARM_ARCH_6ZK__) || \
-        defined(__ARM_ARCH_6M__)
+        defined(__ARM_ARCH_6M__) || __ARM_ARCH == 6
 #    define ARCH_NAME "armv6"
-#  elif defined(__ARM_ARCH_5T__) || defined(__ARM_ARCH_5TE__) || defined(__ARM_ARCH_5TEJ__)
+#  elif defined(__ARM_ARCH_5T__) || defined(__ARM_ARCH_5TE__) || defined(__ARM_ARCH_5TEJ__) || __ARM_ARCH == 5
 #    define ARCH_NAME "armv5"
-#  elif defined(__ARM_ARCH_4T__)
+#  elif defined(__ARM_ARCH_4T__) || __ARM_ARCH == 4
 #    define ARCH_NAME "armv4"
-#  elif defined(__ARM_ARCH_3__)
+#  elif defined(__ARM_ARCH_3__) || __ARM_ARCH == 3
 #    define ARCH_NAME "armv3"
-#  elif defined(__ARM_ARCH_2__)
+#  elif defined(__ARM_ARCH_2__) || __ARM_ARCH == 2
 #    define ARCH_NAME "armv2"
 #  else
 #    define ARCH_NAME "arm"
