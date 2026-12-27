@@ -50,6 +50,44 @@ static inline void inf_chksum(PREFIX3(stream) *strm, const uint8_t *src, uint32_
     }
 }
 
+#ifdef WHOLE_TABLE
+static void whole_reset(struct inflate_state *state) {
+    state->whole_fixed = 0;
+}
+
+/* Build the whole table for the fixed codes, which leave state->codes free to use here */
+static void whole_fixed_codes(struct inflate_state *state) {
+    uint16_t lens[320];
+    code *next = state->codes;
+    unsigned bits = state->lenbits;
+    unsigned sym = 0;
+
+    if (state->whole_fixed)
+        return;
+
+    while (sym < 144) lens[sym++] = 8;
+    while (sym < 256) lens[sym++] = 9;
+    while (sym < 280) lens[sym++] = 7;
+    while (sym < 288) lens[sym++] = 8;
+    while (sym < 320) lens[sym++] = 5;
+
+    zng_inflate_table(LENS, lens, 288, &next, &bits, state->work, state->revs);
+    zng_inflate_whole(&state->whole, lens, 288, 32, state->lencode, state->lenbits, state->work, state->revs);
+    state->whole_fixed = 1;
+}
+
+/* Build the whole table for a dynamic block, once the literal/length table is done */
+static void whole_dynamic_codes(struct inflate_state *state) {
+    zng_inflate_whole(&state->whole, state->lens, state->nlen, state->ndist, state->lencode,
+                      state->lenbits, state->work, state->revs);
+    state->whole_fixed = 0;
+}
+#else
+#  define whole_reset(state) do {} while (0)
+#  define whole_fixed_codes(state) do {} while (0)
+#  define whole_dynamic_codes(state) do {} while (0)
+#endif
+
 static int inflateStateCheck(PREFIX3(stream) *strm) {
     struct inflate_state *state;
     if (strm == NULL || strm->zalloc == NULL || strm->zfree == NULL)
@@ -80,6 +118,7 @@ int32_t Z_EXPORT PREFIX(inflateResetKeep)(PREFIX3(stream) *strm) {
     state->hold = 0;
     state->bits = 0;
     state->lencode = state->distcode = state->next = state->codes;
+    whole_reset(state);
     state->back = -1;
 #ifdef INFLATE_STRICT
     state->dmax = 32768U;
@@ -745,6 +784,7 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 break;
             case 1:                             /* fixed block */
                 PREFIX(fixedtables)(state);
+                whole_fixed_codes(state);
                 Tracev((stderr, "inflate:     fixed codes block%s\n", state->last ? " (last)" : ""));
                 state->mode = LEN_;             /* decode codes */
                 if (flush == Z_TREES) {
@@ -929,6 +969,7 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 SET_BAD("invalid literal/lengths set");
                 break;
             }
+            whole_dynamic_codes(state);         /* before the distance table overwrites work and revs */
             state->distcode = (const code *)(state->next);
             state->distbits = 9;
             ret = zng_inflate_table(DISTS, state->lens + state->nlen, state->ndist,

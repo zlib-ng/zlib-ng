@@ -96,6 +96,8 @@ typedef struct {
 #define WHOLE_BITS 12           /* index bits, more than the root of lencode to fit more matches */
 #define WHOLE_LONGEST 32
 #define WHOLE_FARTHEST 32768    /* longest distance of a whole entry */
+#define WHOLE_NEAR 4096         /* output of a call before the table is used, when the window holds data */
+#define WHOLE_MORE_HAVE 4       /* input bytes a whole entry before the full decode can use */
 #define WHOLE_AWAY 128          /* literals copy from this far back, to bytes that later entries overwrite */
 #define WHOLE_SPLIT 128
 #define WHOLE_SPLIT_FLAG 64     /* marks a split entry in the total array */

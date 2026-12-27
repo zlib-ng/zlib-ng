@@ -155,6 +155,10 @@ struct ALIGNED_(64) inflate_state {
 #ifdef HAVE_ARCH_INFLATE_STATE
     arch_inflate_state arch;    /* architecture-specific extensions */
 #endif
+#ifdef WHOLE_TABLE
+    int whole_fixed;            /* whole holds the fixed codes */
+    whole_table whole;          /* whole literals and matches, for inflate_fast() */
+#endif
 #ifdef ARCH_32BIT
     int padding2[8];
 #endif

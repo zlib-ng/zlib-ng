@@ -49,7 +49,89 @@
       requires strm->avail_out >= 258 for each loop to avoid checking for
       output space.
  */
+
+#if defined(WHOLE_TABLE) && !defined(USE_SAFE_MODE) && !defined(USE_WHOLE)
+/* inflate_fast_whole() is a function of its own, so its variables take no registers from inflate_fast() */
+#  define USE_WHOLE
+#  include "inffast_tpl.h"
+#  undef USE_WHOLE
+#  define CALL_WHOLE
+/* There is input and output for one more whole entry than inflate_fast() needs, and beg is above any distance */
+#  define WHOLE_FITS() \
+    (strm->avail_in >= INFLATE_FAST_MIN_HAVE + WHOLE_MORE_HAVE && \
+     strm->avail_out >= INFLATE_FAST_MIN_LEFT + WHOLE_LONGEST && (uintptr_t)beg > WHOLE_FARTHEST)
+#endif
+
+#ifdef USE_WHOLE
+/* The index of the next whole entry. With BMI2 it takes one instruction when the bit count is in a register. */
+#if defined(__BMI2__) && defined(__x86_64__)
+#  define WHOLE_INDEX_SETUP() uint64_t wbits = WHOLE_BITS; Z_TOUCH(wbits)
+#  define WHOLE_INDEX(h) ((size_t)__builtin_ia32_bzhi_di((h), wbits))
+#else
+#  define WHOLE_INDEX_SETUP() do {} while (0)
+#  define WHOLE_INDEX(h) ((size_t)((h) & ((1U << WHOLE_BITS) - 1)))
+#endif
+
+/* The total array is too far from the start of the table for one load to reach, except on x86 */
+#ifdef ARCH_X86
+#  define WHOLE_TOTAL_SETUP() do {} while (0)
+#  define WHOLE_TOTAL(at) wcode->total[at]
+#else
+#  define WHOLE_TOTAL_SETUP() const uint8_t *wtotal = wcode->total; Z_TOUCH(wtotal)
+#  define WHOLE_TOTAL(at) wtotal[at]
+#endif
+
+/* Copy 32 bytes, loading all of them before storing any, so a source that overlaps the
+   destination still gives the bytes ahead of it. The literals at out2 go in between, so a match's
+   own loads don't wait on them; the copy overwrites what the 8-byte write puts past them. */
+static inline void wholecopy(uint8_t *out, const uint8_t *from, uint8_t *out2, uint64_t lits) {
+    chunk_t c0, c1, c2, c3;
+    Assert(CHUNKSIZE() == 8 || CHUNKSIZE() == 16 || CHUNKSIZE() == 32, "chunk size");
+    loadchunk(from, &c0);
+    if (CHUNKSIZE() < 32)
+        loadchunk(from + sizeof(chunk_t), &c1);
+    if (CHUNKSIZE() < 16) {
+        loadchunk(from + 16, &c2);
+        loadchunk(from + 24, &c3);
+    }
+#if BYTE_ORDER == BIG_ENDIAN
+    lits <<= 48;        /* the literals are the low two bytes, which go first */
+#endif
+    zng_memwrite_8(out2, lits);
+    storechunk(out, &c0);
+    if (CHUNKSIZE() < 32)
+        storechunk(out + sizeof(chunk_t), &c1);
+    if (CHUNKSIZE() < 16) {
+        storechunk(out + 16, &c2);
+        storechunk(out + 24, &c3);
+    }
+}
+
+/* Write one whole entry and drop its bits, or return 0 and change nothing when the entry needs the
+   full decode or, if checked, reaches back past this call's output. */
+static Z_FORCEINLINE int whole_entry(const whole_code *w, size_t total, unsigned char **out,
+                                     const unsigned char *beg, uint64_t *hold, bits_t *bits, int checked) {
+    /* Read every field before the copy, whose stores the compiler can't tell apart from the table */
+    size_t count = w->count, adv = w->adv;
+    intptr_t low = (int16_t)w->low;    /* sign-extended, so ~low is the mask */
+    if (LIKELY((total & WHOLE_SPLIT_FLAG) == 0)) {
+        /* Doesn't wrap, since inflate_fast() calls inflate_fast_whole() only when beg is above any distance */
+        uintptr_t from = (uintptr_t)*out + (uintptr_t)(intptr_t)(int16_t)w->base - ((size_t)(*hold >> w->before) & ~(size_t)low);
+        if (LIKELY(!checked || from >= (uintptr_t)beg)) {
+            wholecopy(*out + count, (const uint8_t *)from, *out, (uint64_t)low);
+            *out += adv;
+            *hold >>= total;
+            *bits -= (bits_t)total;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static Z_NOINLINE void inflate_fast_whole(PREFIX3(stream) *strm, uint32_t start) {
+#else
 void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
+#endif
     /* start: inflate()'s starting value for strm->avail_out */
     struct inflate_state *state;
     z_const unsigned char *in;  /* local strm->next_in */
@@ -107,6 +189,12 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     code const *lcode;          /* local strm->lencode */
     code const *dcode;          /* local strm->distcode */
     code here;                  /* retrieved table entry */
+#ifdef USE_WHOLE
+    whole_table const *wcode;   /* local &state->whole */
+    uintptr_t in_cap, out_cap;  /* the bounds of a pass count, rounded up to whole passes */
+    uintptr_t far;              /* past this, no whole entry reaches back before beg */
+    const whole_code *w;        /* retrieved whole entry */
+#endif
     unsigned op;                /* code bits, operation, extra bits, or */
                                 /*  window position, window bytes to copy */
     unsigned len;               /* match length, unused bytes */
@@ -126,6 +214,19 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #else
     end = safe - INFLATE_FAST_MIN_LEFT + 1;
 #endif
+#ifdef CALL_WHOLE
+    if (WHOLE_FITS()) {
+        /* Matches that start in the window take the full decode. With little output so far that is most of them,
+           so the first WHOLE_NEAR bytes are decoded here, unless the window is empty. */
+        size_t done = (size_t)(out - beg), near = state->whave == 0 ? 0 : WHOLE_NEAR;
+        if (done >= near) {
+            inflate_fast_whole(strm, start);
+            return;
+        }
+        if ((size_t)(end - out) > near - done)
+            end = out + (near - done);
+    }
+#endif
     wsize = state->wsize;
     whave = state->whave;
     wnext = state->wnext;
@@ -134,6 +235,16 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     bits = (bits_t)state->bits;
     lcode = state->lencode;
     dcode = state->distcode;
+#ifdef USE_WHOLE
+    wcode = &state->whole;
+    Z_TOUCH(wcode);     /* keep the table pointer in a register, not rebuilt from state each lookup */
+    /* one more whole entry before the full decode, and the refill after it */
+    last -= WHOLE_MORE_HAVE;
+    end -= WHOLE_LONGEST;
+    in_cap = (uintptr_t)last + 7;
+    out_cap = (uintptr_t)end + 2 * WHOLE_LONGEST - 1;
+    far = (uintptr_t)beg + WHOLE_FARTHEST;
+#endif
     lmask = (1U << state->lenbits) - 1;
     dmask = (1U << state->distbits) - 1;
 
@@ -153,18 +264,66 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     /* decode literals and length/distances until end-of-block or not enough
        input data or output space */
     do {
-        /* This lookup needs bits >= MAX_LEN_ROOT_BITS, which every path here
-           guarantees: each refill leaves bits >= 56, the literal-only paths
-           loop after consuming at most 2*MAX_LEN_ROOT_BITS + MAX_BITS bits, and
-           the distance path refills to at least MAX_BITS + MAX_DIST_EXTRA_BITS
-           + MAX_LEN_ROOT_BITS before consuming at most MAX_BITS +
-           MAX_DIST_EXTRA_BITS. */
+        /* The lookups here need the next WHOLE_BITS input bits in hold, or MAX_LEN_ROOT_BITS
+           without whole entries. A refill puts 64 input bits in hold and leaves bits from 56 to
+           63, so hold always has more input bits than bits counts. From a refill, the
+           literal-only paths loop after consuming at most 2*MAX_LEN_ROOT_BITS + MAX_BITS bits,
+           and two whole entries consume at most 2*(WHOLE_BITS + MAX_DIST_EXTRA_BITS). The
+           distance path refills to at least MAX_BITS + MAX_DIST_EXTRA_BITS + MAX_LEN_ROOT_BITS
+           before consuming at most MAX_BITS + MAX_DIST_EXTRA_BITS. */
+#ifdef USE_WHOLE
+#define WHOLE_LOOP(checked) \
+        WHOLE_INDEX_SETUP(); \
+        WHOLE_TOTAL_SETUP(); \
+        for (;;) { \
+            /* a pass reads at most 7 input bytes and writes at most 2 * WHOLE_LONGEST */ \
+            size_t passes = MIN((in_cap - (uintptr_t)in) / 8, (out_cap - (uintptr_t)out) / (2 * WHOLE_LONGEST)); \
+            do { \
+                size_t at = WHOLE_INDEX(hold); \
+                REFILL(); \
+                w = &wcode->entry[at]; \
+                if (UNLIKELY(!whole_entry(w, WHOLE_TOTAL(at), &out, beg, &hold, &bits, checked))) \
+                    goto whole_done_##checked; \
+                at = WHOLE_INDEX(hold); \
+                w = &wcode->entry[at]; \
+                if (UNLIKELY(!whole_entry(w, WHOLE_TOTAL(at), &out, beg, &hold, &bits, checked))) { \
+                    REFILL();       /* the full decode then always starts from a refill */ \
+                    goto whole_done_##checked; \
+                } \
+            } while ((ptrdiff_t)--passes > 0);      /* 0 when the first refill used up the input: one pass */ \
+            if (UNLIKELY(in >= last || out >= end)) \
+                goto leave; \
+        } \
+        whole_done_##checked:
+        /* No whole entry reaches back further than WHOLE_FARTHEST */
+        if ((uintptr_t)out >= far) {
+            WHOLE_LOOP(0);
+        } else {
+            WHOLE_LOOP(1);
+        }
+#undef WHOLE_LOOP
+        if (w->total > WHOLE_SPLIT) {       /* a length code: its distance takes the full decode */
+            len = w->base + (unsigned)((hold >> w->before) & w->low);
+            TRACE_LENGTH(len);
+            op = w->total - WHOLE_SPLIT;
+            hold >>= op;
+            bits -= (bits_t)op;
+            here = dcode[hold & dmask];
+            Z_TOUCH(here);
+            if (UNLIKELY(bits < MAX_BITS + MAX_DIST_EXTRA_BITS + MAX_LEN_ROOT_BITS))
+                REFILL();
+            goto dodist;
+        }
+        memcpy(&here, w->total == WHOLE_SPLIT ? (const void *)w : (const void *)&lcode[hold & lmask], sizeof(here));
+        Z_TOUCH(here);
+#else
         here = lcode[hold & lmask];
         Z_TOUCH(here);
         /* No-op on the first iteration: the pre-loop refill already filled hold
            and the lookup above consumes nothing, so bits is still >= 56. Tops
            hold back up on every later iteration. */
         REFILL();
+#endif
         old = hold;
         DROPBITS(here.bits);
         if (LIKELY(here.op == 0)) {
@@ -336,6 +495,9 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
             break;
         }
     } while (in < last && out < end);
+#ifdef USE_WHOLE
+leave:
+#endif
 
     /* return unused bytes, but no more than this call loaded from next_in */
     len = MIN((unsigned)(bits >> 3), (unsigned)(in - strm->next_in));
@@ -344,15 +506,18 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     hold &= (UINT64_C(1) << bits) - 1;
 
     /* update state and return */
+    strm->avail_in -= (unsigned)(in - strm->next_in);
     strm->next_in = in;
     strm->next_out = out;
-    strm->avail_in = (unsigned)(in < last ? (INFLATE_FAST_MIN_HAVE - 1) + (last - in)
-                                          : (INFLATE_FAST_MIN_HAVE - 1) - (in - last));
     strm->avail_out = (unsigned)(safe - out);
 
     Assert(bits <= 32, "Remaining bits greater than 32");
     state->hold = (uint32_t)hold;
     state->bits = bits;
+#ifdef CALL_WHOLE
+    if (state->mode == LEN && WHOLE_FITS())
+        inflate_fast_whole(strm, start);
+#endif
     return;
 }
 
@@ -371,7 +536,11 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
  */
 
  // Cleanup
-#undef INFLATE_FAST
+#ifndef USE_WHOLE
+#  undef INFLATE_FAST
+#  undef CALL_WHOLE
+#  undef WHOLE_FITS
+#endif
 #undef COPY_SAFE
 
 /* The chunkset macros are shared by every instantiation, so they can only be
