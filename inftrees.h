@@ -70,7 +70,7 @@ typedef enum {
 int Z_INTERNAL zng_inflate_table (codetype type, uint16_t *lens, unsigned codes,
                                   code * *table, unsigned *bits, uint16_t *work, uint16_t *revs);
 
-/* The whole table takes 36 KB of each inflate stream. INFLATE_STRICT checks distances that it doesn't. */
+/* The whole table takes 18 KB of each inflate stream. INFLATE_STRICT checks distances that it doesn't. */
 #if !defined(NO_WHOLE_TABLE) && !defined(INFLATE_STRICT)
 #  define WHOLE_TABLE
 #endif
@@ -93,7 +93,7 @@ typedef struct {
     uint8_t adv;        /* bytes the entry writes */
 } whole_code;
 
-#define WHOLE_BITS 12           /* index bits, more than the root of lencode to fit more matches */
+#define WHOLE_BITS 11           /* index bits, at least MAX_LEN_ROOT_BITS */
 #define WHOLE_LONGEST 32
 #define WHOLE_FARTHEST 32768    /* longest distance of a whole entry */
 #define WHOLE_MORE_HAVE 4       /* input bytes a whole entry before the full decode can use */
