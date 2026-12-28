@@ -219,7 +219,9 @@ static int init_functable(void) {
     {
 #  ifndef X86_AVX512VNNI_NATIVE
         ft.adler32 = &adler32_avx512;
-        ft.adler32_copy = &adler32_copy_avx512;
+        /* 512-bit stores lower the clock on Skylake-SP, which slows down the code around the copy */
+        //ft.adler32_copy = &adler32_copy_avx512;
+        ft.adler32_copy = &adler32_copy_avx2;
 #  endif
         ft.chunkmemset_safe = &chunkmemset_safe_avx512;
         ft.compare256 = &compare256_avx512;
