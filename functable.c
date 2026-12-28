@@ -126,7 +126,7 @@ static int init_functable(void) {
         ft.slide_hash = &slide_hash_sse2;
         ft.slide_hash_head = &slide_hash_head_sse2;
 #  endif
-#  if defined(CRC32_CHORBA_SSE_FALLBACK) && !defined(X86_SSE41_NATIVE) && !defined(X86_PCLMULQDQ_NATIVE)
+#  if defined(CRC32_CHORBA_SSE_FALLBACK) && !defined(X86_PCLMULQDQ_NATIVE)
         ft.crc32 = &crc32_chorba_sse2;
         ft.crc32_copy = &crc32_copy_chorba_sse2;
 #  endif
@@ -144,19 +144,6 @@ static int init_functable(void) {
         ft.chunkmemset_safe = &chunkmemset_safe_ssse3;
         ft.inflate_fast = &inflate_fast_ssse3;
         ft.inflate_fast_safe = &inflate_fast_safe_ssse3;
-#  endif
-    }
-#endif
-
-    // X86 - SSE4.1
-#if defined(X86_SSE41) && !defined(X86_PCLMULQDQ_NATIVE)
-#  ifndef X86_SSE41_NATIVE
-    if (cf.x86.has_sse41)
-#  endif
-    {
-#  ifdef CRC32_CHORBA_SSE_FALLBACK
-        ft.crc32 = &crc32_chorba_sse41;
-        ft.crc32_copy = &crc32_copy_chorba_sse41;
 #  endif
     }
 #endif
