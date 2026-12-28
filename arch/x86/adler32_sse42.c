@@ -21,7 +21,7 @@ Z_INTERNAL uint32_t adler32_copy_sse42(uint32_t adler, uint8_t *dst, const uint8
 
 rem_peel:
     if (UNLIKELY(len < 16))
-       return adler32_copy_tail(adler0, dst, src, len, adler1, 1, 15, 1);
+       return adler32_copy_tail(adler0, dst, src, len, adler1, 15, 1);
 
     __m128i vbuf, vbuf_0;
     __m128i vs1_0, vs3, vs1, vs2, vs2_0, v_sad_sum1, v_short_sum2, v_short_sum2_0,
@@ -31,7 +31,10 @@ rem_peel:
     const __m128i dot3v = _mm_set1_epi16(1);
 
     while (len >= 16) {
-        size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)16);
+        size_t k = ALIGN_DOWN(len, (size_t)16);
+        /* Stop 16 bytes short of NMAX when the tail would add the rest before its reduction */
+        if (UNLIKELY(k >= NMAX))
+            k = (len > NMAX && len < NMAX + 16) ? NMAX - 16 : NMAX;
         len -= k;
         /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
          * previous call's checksum */
@@ -104,16 +107,17 @@ rem_peel:
         vs3 = _mm_slli_epi32(vs3, 4);
         vs2 = _mm_add_epi32(vs2, vs3);
 
-        adler0 = (adler0 + partial_hsum(vs1)) % BASE;
-        adler1 = (adler1 + hsum(vs2)) % BASE;
+        adler0 += partial_hsum(vs1);
+        adler1 += hsum(vs2);
+        /* The tail reduces the last block */
+        if (len < 16)
+            break;
+
+        adler0 %= BASE;
+        adler1 %= BASE;
     }
 
-    /* If this is true, there's fewer than 16 elements remaining */
-    if (len) {
-        goto rem_peel;
-    }
-
-    return adler0 | (adler1 << 16);
+    goto rem_peel;
 }
 
 #endif

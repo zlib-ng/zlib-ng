@@ -133,7 +133,7 @@ Z_FORCEINLINE static void adler32_swar(uint32_t *adler, uint8_t *dst, const uint
 }
 
 Z_FORCEINLINE static uint32_t adler32_copy_tail(uint32_t adler, uint8_t *dst, const uint8_t *buf, size_t len,
-                                                uint32_t sum2, const int REBASE, const int MAX_LEN, const int COPY) {
+                                                uint32_t sum2, const int MAX_LEN, const int COPY) {
     if (len) {
         Z_UNUSED(MAX_LEN);
         /* Process using packed 64-bit arithmetic when source is aligned */
@@ -169,10 +169,8 @@ Z_FORCEINLINE static uint32_t adler32_copy_tail(uint32_t adler, uint8_t *dst, co
             ADLER_DO1(adler, sum2, buf, 0);
         }
     }
-    if (REBASE) {
-        adler %= BASE;
-        sum2 %= BASE;
-    }
+    adler %= BASE;
+    sum2 %= BASE;
     /* D = B * 65536 + A, see: https://en.wikipedia.org/wiki/Adler-32. */
     return adler | (sum2 << 16);
 }

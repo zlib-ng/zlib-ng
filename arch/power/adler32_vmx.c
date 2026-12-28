@@ -106,11 +106,11 @@ Z_INTERNAL uint32_t adler32_vmx(uint32_t adler, const uint8_t *buf, size_t len) 
 
     /* in case user likes doing a byte at a time, keep it fast */
     if (UNLIKELY(len == 1))
-        return adler32_copy_tail(adler, NULL, buf, 1, sum2, 1, 1, 0);
+        return adler32_copy_tail(adler, NULL, buf, 1, sum2, 1, 0);
 
     /* in case short lengths are provided, keep it somewhat fast */
     if (UNLIKELY(len < 16))
-        return adler32_copy_tail(adler, NULL, buf, len, sum2, 1, 15, 0);
+        return adler32_copy_tail(adler, NULL, buf, len, sum2, 15, 0);
 
     uint32_t pair[2];
     uint32_t sums[4] ALIGNED_(16);
@@ -127,6 +127,8 @@ Z_INTERNAL uint32_t adler32_vmx(uint32_t adler, const uint8_t *buf, size_t len) 
         len -= align_diff;
         n -= align_diff;
     }
+    /* Leave room for the bytes the tail adds before its reduction */
+    n -= len & 15;
 
     while (len >= 16) {
         n = MIN(len, n);
@@ -136,16 +138,22 @@ Z_INTERNAL uint32_t adler32_vmx(uint32_t adler, const uint8_t *buf, size_t len) 
          * previous call's checksum */
         pair[1] += (uint32_t)k * pair[0];
         vmx_accum32(sums, buf, n / 16);
-        pair[0] = (pair[0] + sums[0]) % BASE;
-        pair[1] = (pair[1] + sums[1]) % BASE;
+        pair[0] += sums[0];
+        pair[1] += sums[1];
 
         buf += k;
         len -= k;
-        n = NMAX;
+        /* The tail reduces the last block */
+        if (len < 16)
+            break;
+
+        pair[0] %= BASE;
+        pair[1] %= BASE;
+        n = NMAX - (len & 15);
     }
 
     /* Process tail (len < 16).  */
-    return adler32_copy_tail(pair[0], NULL, buf, len, pair[1], len != 0 || align_diff, 15, 0);
+    return adler32_copy_tail(pair[0], NULL, buf, len, pair[1], 15, 0);
 }
 
 /* VMX stores can have higher latency than optimized memcpy */

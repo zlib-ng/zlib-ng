@@ -23,7 +23,7 @@ Z_INTERNAL uint32_t adler32_avx2_vnni(uint32_t adler, const uint8_t *src, size_t
 
 rempeel:
     if (len < 16) {
-        return adler32_copy_tail(adler0, NULL, src, len, adler1, 1, 15, 0);
+        return adler32_copy_tail(adler0, NULL, src, len, adler1, 15, 0);
     } else if (len < 32) {
 #ifdef __clang__
         /* Clang 17+ omits vzeroupper here: https://github.com/llvm/llvm-project/issues/251253 */
@@ -133,17 +133,18 @@ rempeel:
         vs3 = _mm256_slli_epi32(vs3, 5);
         vs2a = _mm256_add_epi32(vs2a, vs3);
 
-        adler0 = (adler0 + partial_hsum256(vs1a)) % BASE;
-        adler1 = (adler1 + hsum256(vs2a)) % BASE;
+        adler0 += partial_hsum256(vs1a);
+        adler1 += hsum256(vs2a);
+        /* The tail reduces the last block */
+        if (len < 16)
+            goto rempeel;
+
+        adler0 %= BASE;
+        adler1 %= BASE;
     }
 
     adler = adler0 | (adler1 << 16);
-
-    if (len) {
-        goto rempeel;
-    }
-
-    return adler;
+    goto rempeel;
 }
 
 /* There's a data dependency bubble to pop here to maximize throughput but I haven't been able to quite factor
@@ -159,7 +160,7 @@ Z_INTERNAL uint32_t adler32_copy_avx2_vnni(uint32_t adler, uint8_t *dst, const u
 
 rem_peel_copy:
     if (len < 16) {
-        return adler32_copy_tail(adler0, dst, src, len, adler1, 1, 15, 1);
+        return adler32_copy_tail(adler0, dst, src, len, adler1, 15, 1);
     } else if (len < 32) {
         return adler32_copy_sse42(adler, dst, src, len);
     }

@@ -8,6 +8,7 @@
 extern "C" {
 #  include "zbuild.h"
 #  include "arch_functions.h"
+#  include "adler32_p.h"
 #  include "../test_cpu_features.h"
 }
 
@@ -60,7 +61,7 @@ public:
         } \
         Bench(state, hashfunc, 0); \
     } \
-    BENCHMARK_REGISTER_F(adler32, name)->Arg(1)->Arg(8)->Arg(12)->Arg(16)->Arg(32)->Arg(64)->Arg(512)->Arg(4<<10)->Arg(32<<10)->Arg(256<<10)->Arg(4096<<10);
+    BENCHMARK_REGISTER_F(adler32, name)->Arg(1)->Arg(8)->Arg(12)->Arg(16)->Arg(32)->Arg(64)->Arg(512)->Arg(4<<10)->Arg(NMAX)->Arg(32<<10)->Arg(256<<10)->Arg(4096<<10);
 
 // Aligned
 #define ALIGNED_NAME(name) name##_aligned
@@ -72,7 +73,7 @@ public:
         } \
         Bench(state, hashfunc, 1); \
     } \
-    BENCHMARK_REGISTER_F(adler32, ALIGNED_NAME(name))->Arg(8)->Arg(12)->Arg(16)->Arg(32)->Arg(64)->Arg(512)->Arg(4<<10)->Arg(32<<10)->Arg(256<<10)->Arg(4096<<10);
+    BENCHMARK_REGISTER_F(adler32, ALIGNED_NAME(name))->Arg(8)->Arg(12)->Arg(16)->Arg(32)->Arg(64)->Arg(512)->Arg(4<<10)->Arg(NMAX)->Arg(32<<10)->Arg(256<<10)->Arg(4096<<10);
 
 // Queue both misaligned and aligned for each benchmark
 #define BENCHMARK_ADLER32(name, hashfunc, support_flag) \
