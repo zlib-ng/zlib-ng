@@ -71,7 +71,7 @@ public:
         } \
         Bench(state, copyfunc, 0); \
     } \
-    BENCHMARK_REGISTER_F(adler32_copy, name)->Arg(32)->Arg(512)->Arg(8<<10)->Arg(32<<10)->Arg(64<<10);
+    BENCHMARK_REGISTER_F(adler32_copy, name)->Arg(1)->Arg(8)->Arg(12)->Arg(16)->Arg(32)->Arg(512)->Arg(8<<10)->Arg(32<<10)->Arg(64<<10);
 
 // Aligned
 #define ALIGNED_NAME(name) name##_aligned
@@ -83,7 +83,7 @@ public:
         } \
         Bench(state, copyfunc, 1); \
     } \
-    BENCHMARK_REGISTER_F(adler32_copy, ALIGNED_NAME(name))->Arg(32)->Arg(512)->Arg(8<<10)->Arg(32<<10)->Arg(64<<10);
+    BENCHMARK_REGISTER_F(adler32_copy, ALIGNED_NAME(name))->Arg(8)->Arg(12)->Arg(16)->Arg(32)->Arg(512)->Arg(8<<10)->Arg(32<<10)->Arg(64<<10);
 
 
 // Adler32 + memcpy benchmarks for reference
@@ -101,7 +101,7 @@ public:
             return hashfunc(init_sum, buf, len); \
         }, 0); \
     } \
-    BENCHMARK_REGISTER_F(adler32_copy, MEMCPY_NAME(name))->Arg(32)->Arg(512)->Arg(8<<10)->Arg(32<<10)->Arg(64<<10);
+    BENCHMARK_REGISTER_F(adler32_copy, MEMCPY_NAME(name))->Arg(1)->Arg(8)->Arg(12)->Arg(16)->Arg(32)->Arg(512)->Arg(8<<10)->Arg(32<<10)->Arg(64<<10);
 
 #define MEMCPY_ALIGNED_NAME(name) name##_memcpy_aligned
 #define BENCHMARK_ADLER32_MEMCPY_ALIGNED(name, hashfunc, support_flag) \
@@ -116,7 +116,7 @@ public:
             return hashfunc(init_sum, buf, len); \
         }, 1); \
     } \
-    BENCHMARK_REGISTER_F(adler32_copy, MEMCPY_ALIGNED_NAME(name))->Arg(32)->Arg(512)->Arg(8<<10)->Arg(32<<10)->Arg(64<<10);
+    BENCHMARK_REGISTER_F(adler32_copy, MEMCPY_ALIGNED_NAME(name))->Arg(8)->Arg(12)->Arg(16)->Arg(32)->Arg(512)->Arg(8<<10)->Arg(32<<10)->Arg(64<<10);
 #endif
 
 
