@@ -10,6 +10,30 @@
 #include "insert_string_p.h"
 
 /* ===========================================================================
+ * Find the match at the start of or inside a run of one byte. A literal and a match at distance one
+ * cover a whole run, so search only for a match longer than that.
+ */
+static Z_NOINLINE uint32_t run_match(deflate_state *s, longest_match_func longest_match, uint32_t hash_head,
+                                     uint32_t match_discard) {
+    const unsigned char *scan = s->window + s->strstart;
+    uint32_t run_len = FUNCTABLE_CALL(compare256)(scan + 2, scan + 1) + 2;
+    uint32_t prev_length = s->prev_length;
+    run_len = MIN(run_len, s->lookahead);
+
+    if (run_len < (uint32_t)s->nice_match) {
+        s->prev_length = MAX(prev_length, run_len);
+        uint32_t match_len = longest_match(s, hash_head);
+        s->prev_length = prev_length;
+        if (match_len > MAX(match_discard, run_len))
+            return match_len;
+    }
+    if (run_len <= match_discard || scan[-1] != scan[0])
+        return STD_MIN_MATCH - 1;
+    s->match_start = s->strstart - 1;
+    return run_len;
+}
+
+/* ===========================================================================
  * Same as deflate_medium, but achieves better compression. We use a lazy
  * evaluation for matches: a match is finally adopted only if there is
  * no better match at the next window position.
@@ -59,25 +83,31 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
         s->prev_match = s->match_start;
         uint32_t prev_length = s->prev_length;
         uint32_t match_len = STD_MIN_MATCH - 1;
-        int64_t dist = (int64_t)s->strstart - hash_head;
+        uint32_t dist = s->strstart - hash_head;
 
-        if (dist <= MAX_DIST(s) && dist > 0 && prev_length < s->max_lazy_match && hash_head != 0) {
+        /* dist - 1 wraps when dist is zero or hash_head is past strstart. */
+        if (dist - 1 < MAX_DIST(s) && prev_length < s->max_lazy_match && hash_head != 0) {
             /* To simplify the code, we prevent matches with the string
              * of window index 0 (in particular we have to avoid a match
              * of the string with itself at the start of the input file).
              */
 
-            /* longest_match only looks for matches longer than s->prev_length. */
-            s->prev_length = MAX(prev_length, match_floor);
-            match_len = longest_match(s, hash_head);
-            /* Restore the real previous length, the lazy evaluation below relies on it. */
-            s->prev_length = prev_length;
-            /* longest_match() sets match_start */
+            uint32_t val = zng_memread_4(window + s->strstart);
+            if (UNLIKELY(val == ((val << 8) | (val >> 24)))) {
+                match_len = run_match(s, longest_match, hash_head, match_discard);
+            } else {
+                /* longest_match only looks for matches longer than s->prev_length. */
+                s->prev_length = MAX(prev_length, match_floor);
+                match_len = longest_match(s, hash_head);
+                /* Restore the real previous length, the lazy evaluation below relies on it. */
+                s->prev_length = prev_length;
+                /* longest_match() sets match_start */
 
-            if (match_len <= match_discard) {
-                /* Match not long enough, treat it as no match found, which makes a garbage
-                 * match_start that is harmless. */
-                match_len = STD_MIN_MATCH - 1;
+                if (UNLIKELY(match_len <= match_discard)) {
+                    /* Match not long enough, treat it as no match found, which makes a garbage
+                     * match_start that is harmless. */
+                    match_len = STD_MIN_MATCH - 1;
+                }
             }
         }
         /* If there was a match at the previous step and the current
