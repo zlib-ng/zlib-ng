@@ -124,7 +124,11 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
     }
 
     /* The last 0 to 63 bytes, where 0 still reduces the incoming checksum */
+#ifdef ARCH_64BIT
+    __mmask64 mask = _bzhi_u64(0xFFFFFFFFFFFFFFFFULL, (unsigned)len);
+#else
     __mmask64 mask = (1ULL << len) - 1;
+#endif
     __m512i vbuf = _mm512_maskz_loadu_epi8(mask, src);
     if (COPY)
         _mm512_mask_storeu_epi8(dst, mask, vbuf);
