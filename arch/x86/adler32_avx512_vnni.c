@@ -137,15 +137,6 @@ Z_INTERNAL uint32_t adler32_copy_avx512_vnni(uint32_t adler, uint8_t *dst, const
     adler1 = (adler >> 16) & 0xffff;
     adler0 = adler & 0xffff;
 
-rem_peel_copy:
-    if (len < 32) {
-       __mmask32 storemask = _bzhi_u32(0xFFFFFFFF, (unsigned)len);
-        __m256i copy_vec = _mm256_maskz_loadu_epi8(storemask, src);
-        _mm256_mask_storeu_epi8(dst, storemask, copy_vec);
-
-        return adler32_ssse3(adler, src, len);
-    }
-
     const __m256i dot2v = _mm256_set_epi8(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
                                           20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32);
 
@@ -231,16 +222,23 @@ rem_peel_copy:
 
         adler0 = (adler0 + partial_hsum256(vs1)) % BASE;
         adler1 = (adler1 + hsum256(vs2_0)) % BASE;
+
+        if (len == 0)
+            return adler0 | (adler1 << 16);
     }
 
-    adler = adler0 | (adler1 << 16);
+    /* The last 0 to 31 bytes, where 0 still reduces the incoming checksum */
+    __mmask32 mask = _bzhi_u32(0xFFFFFFFF, (unsigned)len);
+    __m256i vbuf = _mm256_maskz_loadu_epi8(mask, src);
+    _mm256_mask_storeu_epi8(dst, mask, vbuf);
 
-    /* Process tail (len < 32). */
-    if (len) {
-        goto rem_peel_copy;
-    }
+    /* dot2v weighs the bytes for a full vector, which is 32 - len too much for each */
+    uint32_t sum1 = partial_hsum256(_mm256_sad_epu8(vbuf, _mm256_setzero_si256()));
+    uint32_t sum2 = hsum256(_mm256_dpbusd_epi32(_mm256_setzero_si256(), vbuf, dot2v));
+    adler1 = (adler1 + (uint32_t)len * adler0 + sum2 - (uint32_t)(32 - len) * sum1) % BASE;
+    adler0 = (adler0 + sum1) % BASE;
 
-    return adler;
+    return adler0 | (adler1 << 16);
 }
 
 #endif
