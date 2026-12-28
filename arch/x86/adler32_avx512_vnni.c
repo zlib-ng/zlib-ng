@@ -21,24 +21,6 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
     adler1 = (adler >> 16) & 0xffff;
     adler0 = adler & 0xffff;
 
-rem_peel:
-    if (COPY && len && len < 64) {
-        __mmask64 storemask = (0xFFFFFFFFFFFFFFFFUL >> (64 - len));
-        __m512i copy_vec = _mm512_maskz_loadu_epi8(storemask, src);
-        _mm512_mask_storeu_epi8(dst, storemask, copy_vec);
-    }
-
-    if (len < 32) {
-#ifdef __clang__
-        /* Clang 17+ omits vzeroupper here: https://github.com/llvm/llvm-project/issues/251253 */
-        _mm256_zeroupper();
-#endif
-        return adler32_ssse3(adler, src, len);
-    }
-
-    if (len < 64)
-        return adler32_avx2(adler, src, len);
-
     const __m512i dot2v = _mm512_set_epi8(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
                                           20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37,
                                           38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55,
@@ -136,16 +118,24 @@ rem_peel:
 
         adler0 = (adler0 + partial_hsum(vs1)) % BASE;
         adler1 = (adler1 + _mm512_reduce_add_epu32(vs2_0)) % BASE;
+
+        if (len == 0)
+            return adler0 | (adler1 << 16);
     }
 
-    adler = adler0 | (adler1 << 16);
+    /* The last 0 to 63 bytes, where 0 still reduces the incoming checksum */
+    __mmask64 mask = (1ULL << len) - 1;
+    __m512i vbuf = _mm512_maskz_loadu_epi8(mask, src);
+    if (COPY)
+        _mm512_mask_storeu_epi8(dst, mask, vbuf);
 
-    /* Process tail (len < 64). */
-    if (len) {
-        goto rem_peel;
-    }
+    /* dot2v weighs the bytes for a full vector, which is 64 - len too much for each */
+    uint32_t sum1 = partial_hsum(_mm512_sad_epu8(vbuf, zero));
+    uint32_t sum2 = _mm512_reduce_add_epu32(_mm512_dpbusd_epi32(zero, vbuf, dot2v));
+    adler1 = (adler1 + (uint32_t)len * adler0 + sum2 - (uint32_t)(64 - len) * sum1) % BASE;
+    adler0 = (adler0 + sum1) % BASE;
 
-    return adler;
+    return adler0 | (adler1 << 16);
 }
 
 Z_INTERNAL uint32_t adler32_avx512_vnni(uint32_t adler, const uint8_t *src, size_t len) {
