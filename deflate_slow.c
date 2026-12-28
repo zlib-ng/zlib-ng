@@ -59,9 +59,10 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
         s->prev_match = s->match_start;
         uint32_t prev_length = s->prev_length;
         uint32_t match_len = STD_MIN_MATCH - 1;
-        int64_t dist = (int64_t)s->strstart - hash_head;
+        uint32_t dist = s->strstart - hash_head;
 
-        if (dist <= MAX_DIST(s) && dist > 0 && prev_length < s->max_lazy_match && hash_head != 0) {
+        /* dist - 1 wraps when dist is zero or hash_head is past strstart. */
+        if (dist - 1 < MAX_DIST(s) && prev_length < s->max_lazy_match && hash_head != 0) {
             /* To simplify the code, we prevent matches with the string
              * of window index 0 (in particular we have to avoid a match
              * of the string with itself at the start of the input file).
