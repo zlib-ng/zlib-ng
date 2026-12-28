@@ -13,6 +13,8 @@ PMULLEOR3FLAG=
 NEONFLAG=
 NEONDOTPRODFLAG=
 ARMV6FLAG=
+SVEFLAG=
+SVE2FLAG=
 NOLTOFLAG=
 
 SRCDIR=.
@@ -25,6 +27,7 @@ all: \
 	arm_features.o arm_features.lo \
 	chunkset_neon.o chunkset_neon.lo \
 	compare256_neon.o compare256_neon.lo \
+	adler32_sve.o adler32_sve.lo \
 	crc32_armv8.o crc32_armv8.lo \
 	crc32_armv8_pmull_eor3.o crc32_armv8_pmull_eor3.lo \
 	slide_hash_neon.o slide_hash_neon.lo \
@@ -77,6 +80,12 @@ slide_hash_neon.o:
 
 slide_hash_neon.lo:
 	$(CC) $(SFLAGS) $(NEONFLAG) $(NOLTOFLAG) $(INCLUDES) -c -o $@ $(SRCDIR)/slide_hash_neon.c
+
+adler32_sve.o:
+	$(CC) $(CFLAGS) $(SVE2FLAG) $(NOLTOFLAG) $(INCLUDES) -c -o $@ $(SRCDIR)/adler32_sve.c
+
+adler32_sve.lo:
+	$(CC) $(SFLAGS) $(SVE2FLAG) $(NOLTOFLAG) $(INCLUDES) -c -o $@ $(SRCDIR)/adler32_sve.c
 
 slide_hash_armv6.o:
 	$(CC) $(CFLAGS) $(ARMV6FLAG) $(NOLTOFLAG) $(INCLUDES) -c -o $@ $(SRCDIR)/slide_hash_armv6.c

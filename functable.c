@@ -300,6 +300,20 @@ static int init_functable(void) {
         ft.adler32_copy = &adler32_copy_neon_dotprod;
     }
 #endif
+    // ARM - SVE2
+#ifdef ARM_SVE2
+    /* The adler32 SVE2 kernels require a 16-byte vector length; on other VLs
+     * keep the NEON DotProd path (set above) rather than compute wrong sums. */
+#  ifndef ARM_SVE2_NATIVE
+    if (cf.arm.has_sve && cf.arm.has_sve2 && adler32_sve_vl_supported())
+#  else
+    if (adler32_sve_vl_supported())
+#  endif
+    {
+        ft.adler32 = &adler32_sve;
+        ft.adler32_copy = &adler32_copy_sve;
+    }
+#endif
     // ARM - CRC32
 #if defined(ARM_CRC32) && !defined(ARM_PMULL_EOR3_NATIVE)
 #  ifndef ARM_CRC32_NATIVE

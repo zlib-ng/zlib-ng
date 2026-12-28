@@ -94,6 +94,10 @@ BENCHMARK_ADLER32(neon, adler32_neon, test_cpu_features.arm.has_neon);
 BENCHMARK_ADLER32(neon_dotprod, adler32_neon_dotprod, test_cpu_features.arm.has_neon && test_cpu_features.arm.has_dotprod);
 #endif
 
+#ifdef ARM_SVE2
+BENCHMARK_ADLER32(sve, adler32_sve, test_cpu_features.arm.has_sve && test_cpu_features.arm.has_sve2 && adler32_sve_vl_supported());
+#endif
+
 #ifdef MIPS_MSA
 BENCHMARK_ADLER32(msa, adler32_msa, test_cpu_features.mips.has_msa);
 #endif

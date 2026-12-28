@@ -26,6 +26,14 @@ uint32_t adler32_neon_dotprod(uint32_t adler, const uint8_t *buf, size_t len);
 uint32_t adler32_copy_neon_dotprod(uint32_t adler, uint8_t *dst, const uint8_t *src, size_t len);
 #endif
 
+#ifdef ARM_SVE2
+uint32_t adler32_sve(uint32_t adler, const uint8_t *buf, size_t len);
+uint32_t adler32_copy_sve(uint32_t adler, uint8_t *dst, const uint8_t *src, size_t len);
+/* 1 if the running SVE vector length matches the 16-byte width the adler32
+ * SVE2 kernels assume, else 0 (see adler32_sve.c for the rationale). */
+int adler32_sve_vl_supported(void);
+#endif
+
 #ifndef ARM_NEON_NATIVE
 #  define ADLER32_FALLBACK
 #  define CHUNKSET_FALLBACK

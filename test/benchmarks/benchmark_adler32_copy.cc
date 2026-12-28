@@ -152,6 +152,10 @@ BENCHMARK_ADLER32_COPY(neon, adler32_neon, adler32_copy_neon, test_cpu_features.
 BENCHMARK_ADLER32_COPY(neon_dotprod, adler32_neon_dotprod, adler32_copy_neon_dotprod, test_cpu_features.arm.has_neon && test_cpu_features.arm.has_dotprod);
 #endif
 
+#ifdef ARM_SVE2
+BENCHMARK_ADLER32_COPY(sve, adler32_sve, adler32_copy_sve, test_cpu_features.arm.has_sve && test_cpu_features.arm.has_sve2 && adler32_sve_vl_supported());
+#endif
+
 #ifdef MIPS_MSA
 BENCHMARK_ADLER32_COPY(msa, adler32_msa, adler32_copy_msa, test_cpu_features.mips.has_msa);
 #endif

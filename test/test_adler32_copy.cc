@@ -8,6 +8,7 @@
 extern "C" {
 #  include "zbuild.h"
 #  include "arch_functions.h"
+#  include "adler32_p.h"
 #  include "test_cpu_features.h"
 #  include "hash_test_strings_p.h"
 }
@@ -29,6 +30,42 @@ public:
 };
 
 INSTANTIATE_TEST_SUITE_P(adler32_copy, adler32_copy_variant, testing::ValuesIn(hash_tests));
+
+/* Bytewise reference that reduces after every byte; ground truth for the peel
+ * test below (the copy of this helper in test_adler32.cc is not visible here). */
+static uint32_t adler32_ref(uint32_t adler, const uint8_t *buf, size_t len) {
+    uint32_t sum2 = (adler >> 16) & 0xffff;
+    adler &= 0xffff;
+    while (len--) {
+        adler = (adler + *buf++) % BASE;
+        sum2 = (sum2 + adler) % BASE;
+    }
+    return adler | (sum2 << 16);
+}
+
+/* The copying path peels to align the destination once len >= 4 KiB and, like
+ * the hash path, leaves the carried sums unreduced across the peel, so the
+ * deferred-seed u32 bound is tightest just after it. Exercise that with the
+ * worst-case seed, all-0xff data, and every destination misalignment, checking
+ * both the checksum and that the source was copied verbatim. */
+static void adler32_copy_peel(adler32_copy_func copyfunc) {
+    ALIGNED_(64) static uint8_t src[16 * 1024];
+    ALIGNED_(64) static uint8_t dst[16 * 1024 + 64];
+    memset(src, 0xff, sizeof(src));
+    /* At the peel threshold, one past it, and a full chunk beyond it. */
+    static const size_t lens[] = { 4096, 4097, 4096 + 5504 };
+    for (size_t li = 0; li < sizeof(lens) / sizeof(lens[0]); ++li) {
+        size_t len = lens[li];
+        uint32_t expect = adler32_ref(0xffffffff, src, len);
+        for (size_t offset = 0; offset < 32; ++offset) {
+            memset(dst, 0, sizeof(dst));
+            EXPECT_EQ(copyfunc(0xffffffff, dst + offset, src, len), expect)
+                << "dst offset " << offset << " len " << len;
+            EXPECT_EQ(0, memcmp(src, dst + offset, len))
+                << "copy mismatch dst offset " << offset << " len " << len;
+        }
+    }
+}
 
 #define TEST_ADLER32_COPY(name, copyfunc, support_flag) \
     TEST_P(adler32_copy_variant, name) { \
@@ -55,6 +92,23 @@ TEST_ADLER32_COPY(neon, adler32_copy_neon, test_cpu_features.arm.has_neon)
 #endif
 #ifdef ARM_NEON_DOTPROD
 TEST_ADLER32_COPY(neon_dotprod, adler32_copy_neon_dotprod, test_cpu_features.arm.has_neon && test_cpu_features.arm.has_dotprod)
+#endif
+#ifdef ARM_SVE2
+/* The kernel requires a 16-byte vector length; adler32_sve_vl_supported() lets
+ * the functable (and these tests) fall back on other SVE2 vector lengths. */
+TEST_ADLER32_COPY(sve, adler32_copy_sve,
+                  test_cpu_features.arm.has_sve && test_cpu_features.arm.has_sve2 && adler32_sve_vl_supported())
+
+/* The gated copy peel (len >= 4 KiB, destination alignment) is not reached by
+ * the hash_tests strings, so cover it directly. */
+TEST(adler32_copy_peel, sve) {
+    if (!(test_cpu_features.arm.has_sve && test_cpu_features.arm.has_sve2 && adler32_sve_vl_supported())) {
+        GTEST_SKIP();
+        Z_UNREACHABLE();
+        return;
+    }
+    adler32_copy_peel(adler32_copy_sve);
+}
 #endif
 #if defined(POWER8_VSX)
 TEST_ADLER32_COPY(power8, adler32_copy_power8, test_cpu_features.power.has_arch_2_07)
