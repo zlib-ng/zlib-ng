@@ -69,3 +69,35 @@ TEST(deflate, deterministic) {
 
     EXPECT_EQ(a_compressed, a_compressed2);
 }
+
+/* The input ends in a run of four bytes, so the byte after it is left over from the previous stream */
+static const uint8_t data_runs[][9] = {
+    { 'X',  0 ,  0 ,  0 ,  0 , 'X',  0 ,  0 ,  0  },
+    { 'A', 'A', 'A', 'A', 'B', 'A', 'A', 'A', 'A' },
+    { 'B', 'A', 'B', 'X', 'A', 'A', 'A', 'A', 'A' }
+};
+
+TEST(deflate, deterministic_run_at_end) {
+    const int fills[] = { 'A', 'B', 0 };
+
+    for (int strategy : {Z_DEFAULT_STRATEGY, Z_FILTERED}) {
+        for (int level = 1; level <= 9; level++) {
+            for (const auto &data : data_runs) {
+                PREFIX3(stream) strm;
+                memset(&strm, 0, sizeof(strm));
+                ASSERT_EQ(PREFIX(deflateInit2)(&strm, level, Z_DEFLATED, 15, 8, strategy), Z_OK);
+                const std::string expected = compress_data(data, sizeof(data), &strm);
+
+                for (int fill : fills) {
+                    const std::string previous(64, (char)fill);
+                    EXPECT_EQ(PREFIX(deflateReset)(&strm), Z_OK);
+                    compress_data((const uint8_t *)previous.data(), previous.size(), &strm);
+                    EXPECT_EQ(PREFIX(deflateReset)(&strm), Z_OK);
+                    EXPECT_EQ(compress_data(data, sizeof(data), &strm), expected)
+                        << "strategy " << strategy << ", level " << level << ", fill " << fill;
+                }
+                EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
+            }
+        }
+    }
+}
