@@ -3,6 +3,8 @@
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #  include <intrin.h>
+#elif defined(__GFNI__) && defined(__SSE2__)
+#  include <immintrin.h>
 #endif
 
 /* Provide fallback for compilers that don't support __has_builtin */
@@ -155,6 +157,12 @@ Z_FORCEINLINE static uint16_t zng_bitreverse16(uint16_t value) {
     uint32_t res;
     __asm__ volatile("bitrev.w %0, %1" : "=r"(res) : "r"(value));
     return (uint16_t)(res >> 16);
+#elif defined(__GFNI__) && defined(__SSE2__)
+    /* x86 GFNI bit reversal for 16-bit values using vgf2p8affineqb */
+    __m128i v = _mm_cvtsi32_si128((int)(uint32_t)value);
+    __m128i m = _mm_set1_epi64x((long long)0x8040201008040201ULL);
+    uint32_t x = (uint32_t)_mm_cvtsi128_si32(_mm_gf2p8affine_epi64_epi8(v, m, 0));
+    return (uint16_t)(((x & 0xFFU) << 8) | ((x >> 8) & 0xFFU));
 #else
     /* Bit reversal for 8-bit values using multiplication method */
 #  define bitrev8(value) \
