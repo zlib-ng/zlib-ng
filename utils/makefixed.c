@@ -21,14 +21,14 @@ void Z_INTERNAL buildfixedtables(struct inflate_state *state) {
     next = fixed;
     lenfix = next;
     bits = 9;
-    zng_inflate_table(LENS, state->lens, 288, &(next), &(bits), state->work);
+    zng_inflate_table(LENS, state->lens, 288, &(next), &(bits), state->work, state->revs);
 
     // distance table
     sym = 0;
     while (sym < 32) state->lens[sym++] = 5;
     distfix = next;
     bits = 5;
-    zng_inflate_table(DISTS, state->lens, 32, &(next), &(bits), state->work);
+    zng_inflate_table(DISTS, state->lens, 32, &(next), &(bits), state->work, state->revs);
 
     state->lencode = lenfix;
     state->lenbits = 9;

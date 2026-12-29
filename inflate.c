@@ -50,6 +50,81 @@ static inline void inf_chksum(PREFIX3(stream) *strm, const uint8_t *src, uint32_
     }
 }
 
+#ifdef WHOLE_TABLE
+/* Building the whole table costs more than it saves in small blocks. A fixed or dynamic block uses it when the
+   previous one took at least WHOLE_MIN_BLOCK bytes of input, and the first one when at least WHOLE_MIN_INPUT
+   bytes are available. No block does with WHOLE_MIN_OUTPUT bytes of output space or less, where inflate_fast()
+   would hardly get to it. */
+#define WHOLE_MIN_BLOCK 1024
+#define WHOLE_MIN_INPUT 2048
+#define WHOLE_MIN_OUTPUT 1024
+
+static void whole_reset(struct inflate_state *state) {
+    state->whole_fixed = 0;
+    state->whole_on = 0;
+    state->block_start = SIZE_MAX;
+}
+
+/* Choose whether the fixed or dynamic block that starts after pos bytes of input uses the whole table */
+static void whole_start(struct inflate_state *state, size_t pos, unsigned have, uint32_t out) {
+    if (out <= WHOLE_MIN_OUTPUT)
+        state->whole_on = 0;
+    else if (state->block_start != SIZE_MAX)
+        state->whole_on = pos - state->block_start >= WHOLE_MIN_BLOCK;
+    else
+        state->whole_on = have >= WHOLE_MIN_INPUT;
+    state->block_start = pos;
+}
+
+/* Build the whole table for the fixed codes, which leave state->codes free to use here */
+static void whole_fixed_codes(struct inflate_state *state) {
+    uint16_t lens[320];
+    code *next = state->codes;
+    unsigned bits = state->lenbits;
+    unsigned sym = 0;
+
+    if (!state->whole_on || state->whole_fixed)
+        return;
+
+    while (sym < 144) lens[sym++] = 8;
+    while (sym < 256) lens[sym++] = 9;
+    while (sym < 280) lens[sym++] = 7;
+    while (sym < 288) lens[sym++] = 8;
+    while (sym < 320) lens[sym++] = 5;
+
+    zng_inflate_table(LENS, lens, 288, &next, &bits, state->work, state->revs);
+    zng_inflate_whole(&state->whole, lens, 288, 32, state->lencode, state->lenbits, state->work, state->revs);
+    state->whole_fixed = 1;
+}
+
+/* Build the whole table for a dynamic block, once the literal/length table is done */
+static void whole_dynamic_codes(struct inflate_state *state) {
+    unsigned space = 0;
+
+    if (!state->whole_on)
+        return;
+
+    /* Whole matches are what saves time. When the length codes take under a sixteenth of the code space, as in
+       data that is already compressed, there are too few. */
+    for (unsigned sym = 257; sym < state->nlen; sym++) {
+        if (state->lens[sym] != 0 && state->lens[sym] <= state->lenbits)
+            space += 1U << (state->lenbits - state->lens[sym]);
+    }
+    state->whole_on = space >= (1U << state->lenbits) / 16;
+    if (!state->whole_on)
+        return;
+
+    zng_inflate_whole(&state->whole, state->lens, state->nlen, state->ndist, state->lencode,
+                      state->lenbits, state->work, state->revs);
+    state->whole_fixed = 0;
+}
+#else
+#  define whole_reset(state) do {} while (0)
+#  define whole_start(state, pos, have, out) do {} while (0)
+#  define whole_fixed_codes(state) do {} while (0)
+#  define whole_dynamic_codes(state) do {} while (0)
+#endif
+
 static int inflateStateCheck(PREFIX3(stream) *strm) {
     struct inflate_state *state;
     if (strm == NULL || strm->zalloc == NULL || strm->zfree == NULL)
@@ -80,6 +155,7 @@ int32_t Z_EXPORT PREFIX(inflateResetKeep)(PREFIX3(stream) *strm) {
     state->hold = 0;
     state->bits = 0;
     state->lencode = state->distcode = state->next = state->codes;
+    whole_reset(state);
     state->back = -1;
 #ifdef INFLATE_STRICT
     state->dmax = 32768U;
@@ -309,7 +385,6 @@ int32_t Z_EXPORT PREFIX(inflatePrime)(PREFIX3(stream) *strm, int32_t bits, int32
  */
 
 void Z_INTERNAL PREFIX(fixedtables)(struct inflate_state *state) {
-    state->wide_len = 1;
     state->lencode = lenfix;
     state->lenbits = 9;
     state->distcode = distfix;
@@ -740,6 +815,8 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 break;
             }
             NEEDBITS(3);
+            if (BITS(3) >> 1)                   /* not a stored block */
+                whole_start(state, strm->total_in + (in - have), have, out);
             state->last = BITS(1);
             DROPBITS(1);
             switch (BITS(2)) {
@@ -749,6 +826,7 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 break;
             case 1:                             /* fixed block */
                 PREFIX(fixedtables)(state);
+                whole_fixed_codes(state);
                 Tracev((stderr, "inflate:     fixed codes block%s\n", state->last ? " (last)" : ""));
                 state->mode = LEN_;             /* decode codes */
                 if (flush == Z_TREES) {
@@ -838,7 +916,7 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
             state->next = state->codes;
             state->lencode = state->distcode = (const code *)(state->next);
             state->lenbits = 7;
-            ret = zng_inflate_table(CODES, state->lens, 19, &(state->next), &(state->lenbits), state->work);
+            ret = zng_inflate_table(CODES, state->lens, 19, &(state->next), &(state->lenbits), state->work, state->revs);
             if (ret) {
                 SET_BAD("invalid code lengths set");
                 break;
@@ -851,6 +929,15 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
         case CODELENS:
             /* get length and distance code code lengths */
             while (state->have < state->nlen + state->ndist) {
+                /* A code and its extra bits take at most 14 bits. PULLBYTE() adds to hold, so it can't have
+                   bits of a byte that is not counted yet. */
+                if (bits < 14 && have >= 8) {
+                    unsigned bytes = (63 - bits) >> 3;
+                    hold |= (load_64_bits(next, 0) & (((uint64_t)1 << (8 * bytes)) - 1)) << bits;
+                    next += bytes;
+                    have -= bytes;
+                    bits = (bits_t)(bits + 8 * bytes);
+                }
                 for (;;) {
                     here = state->lencode[BITS(state->lenbits)];
                     if (here.bits <= bits) break;
@@ -894,6 +981,13 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 }
             }
 
+            /* return unused bytes, but no more than this call loaded */
+            len = MIN((unsigned)bits >> 3, in - have);
+            next -= len;
+            have += len;
+            bits = (bits_t)(bits - 8 * len);
+            hold &= ((uint64_t)1 << bits) - 1;
+
             /* handle error breaks in while */
             if (state->mode == BAD)
                 break;
@@ -912,24 +1006,16 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
             state->next = state->codes;
             state->lencode = (const code *)(state->next);
             state->lenbits = MAX_LEN_ROOT_BITS;
-            ret = zng_inflate_table(LENS, state->lens, state->nlen, &(state->next), &(state->lenbits), state->work);
+            ret = zng_inflate_table(LENS, state->lens, state->nlen, &(state->next), &(state->lenbits), state->work, state->revs);
             if (ret) {
                 SET_BAD("invalid literal/lengths set");
                 break;
             }
-            /* A code for any length symbol above 272 allows matches over 34 bytes,
-               which the fast loop copies with the wide copy. */
-            state->wide_len = 0;
-            for (unsigned sym = 273; sym < state->nlen; sym++) {
-                if (state->lens[sym] != 0) {
-                    state->wide_len = 1;
-                    break;
-                }
-            }
+            whole_dynamic_codes(state);         /* before the distance table overwrites work and revs */
             state->distcode = (const code *)(state->next);
             state->distbits = 9;
             ret = zng_inflate_table(DISTS, state->lens + state->nlen, state->ndist,
-                            &(state->next), &(state->distbits), state->work);
+                            &(state->next), &(state->distbits), state->work, state->revs);
             if (ret) {
                 SET_BAD("invalid distances set");
                 break;

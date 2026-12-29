@@ -134,6 +134,50 @@ static inline void count_lengths(uint16_t *lens, int codes, uint16_t *count) {
 #endif
 }
 
+/* The table entry of each symbol without its code length, which code_entry() adds. The code length
+   symbols use the first 19 literal entries. */
+#define LIT4(n)  {0, 0, (n)}, {0, 0, (n) + 1}, {0, 0, (n) + 2}, {0, 0, (n) + 3}
+#define LIT16(n) LIT4(n), LIT4((n) + 4), LIT4((n) + 8), LIT4((n) + 12)
+#define LIT64(n) LIT16(n), LIT16((n) + 16), LIT16((n) + 32), LIT16((n) + 48)
+
+static const code lens_tmpl[288] = {
+    LIT64(0), LIT64(64), LIT64(128), LIT64(192),
+    {0, 32 + 64, 0},                                            /* end of block */
+    {0, 16, 3},   {0, 16, 4},   {0, 16, 5},   {0, 16, 6},       /* extra bits, op, base length */
+    {0, 16, 7},   {0, 16, 8},   {0, 16, 9},   {0, 16, 10},
+    {1, 16, 11},  {1, 16, 13},  {1, 16, 15},  {1, 16, 17},
+    {2, 16, 19},  {2, 16, 23},  {2, 16, 27},  {2, 16, 31},
+    {3, 16, 35},  {3, 16, 43},  {3, 16, 51},  {3, 16, 59},
+    {4, 16, 67},  {4, 16, 83},  {4, 16, 99},  {4, 16, 115},
+    {5, 16, 131}, {5, 16, 163}, {5, 16, 195}, {5, 16, 227},
+    {0, 16, 258}, {0, 199, 0},  {0, 75, 0}              /* the last two are invalid */
+};
+static const code dists_tmpl[32] = {
+    {0, 16, 1},     {0, 16, 2},     {0, 16, 3},      {0, 16, 4},    /* extra bits, op, base distance */
+    {1, 16, 5},     {1, 16, 7},     {2, 16, 9},      {2, 16, 13},
+    {3, 16, 17},    {3, 16, 25},    {4, 16, 33},     {4, 16, 49},
+    {5, 16, 65},    {5, 16, 97},    {6, 16, 129},    {6, 16, 193},
+    {7, 16, 257},   {7, 16, 385},   {8, 16, 513},    {8, 16, 769},
+    {9, 16, 1025},  {9, 16, 1537},  {10, 16, 2049},  {10, 16, 3073},
+    {11, 16, 4097}, {11, 16, 6145}, {12, 16, 8193},  {12, 16, 12289},
+    {13, 16, 16385}, {13, 16, 24577}, {0, 64, 0},    {0, 64, 0}
+};
+
+#if BYTE_ORDER == LITTLE_ENDIAN
+#  define CODE_BITS_ONE 0x1U
+#  define CODE_OP_ONE   0x100U
+#else
+#  define CODE_BITS_ONE 0x1000000U
+#  define CODE_OP_ONE   0x10000U
+#endif
+
+/* The packed table entry of a symbol whose code has len bits in this table. A length or distance, which has
+   bit 4 set in op, also gets len in the low bits of op. */
+static inline uint32_t code_entry(const code *tmpl, unsigned len) {
+    uint32_t entry = zng_memread_4(tmpl);
+    return entry + len * (CODE_BITS_ONE | ((entry >> 4) & CODE_OP_ONE));
+}
+
 /*
    Build a set of tables to decode the provided canonical Huffman code.
    The code lengths are lens[0..codes-1].  The result starts at *table,
@@ -144,16 +188,16 @@ static inline void count_lengths(uint16_t *lens, int codes, uint16_t *count) {
    on return points to the next available entry's address.  bits is the
    requested root table index bits, and on return it is the actual root
    table index bits.  It will differ if the request is greater than the
-   longest code or if it is less than the shortest code.
+   longest code or if it is less than the shortest code.  work returns the
+   symbols sorted by code length, and revs their reversed codes.
  */
 int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
-                                 code * *table, unsigned *bits, uint16_t *work) {
+                                 code * *table, unsigned *bits, uint16_t *work, uint16_t *revs) {
     unsigned len;                 /* a code's length in bits */
     unsigned sym;                 /* index of code symbols */
     unsigned min, max;            /* minimum and maximum code lengths */
     unsigned root;                /* number of index bits for root table */
     unsigned curr;                /* number of index bits for current table */
-    unsigned drop;                /* code bits to drop for sub-table */
     int left;                     /* number of prefix codes available */
     unsigned used;                /* code entries in table used */
     uint16_t rhuff;               /* Reversed huffman code */
@@ -162,27 +206,11 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
     unsigned fill;                /* index for replicating entries */
     unsigned low;                 /* low bits for current root entry */
     unsigned mask;                /* mask for low root bits */
-    code here;                    /* table entry for duplication */
+    code here;                    /* table entry for an incomplete code */
     code *next;                   /* next available space in table */
-    const uint16_t *base = NULL;  /* base value table to use */
-    const uint16_t *extra = NULL; /* extra bits table to use */
-    unsigned match = 0;           /* use base and extra for symbol >= match */
+    const code *tmpl;             /* entries of the symbols, without their code lengths */
     uint16_t ALIGNED_(16) count[MAX_BITS+1]; /* number of codes of each length */
     uint16_t offs[MAX_BITS+1];    /* offsets in table for each length */
-    static const uint16_t lbase[31] = { /* Length codes 257..285 base */
-        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
-        35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258, 0, 0};
-    static const uint16_t lext[31] = { /* Length codes 257..285 extra */
-        16, 16, 16, 16, 16, 16, 16, 16, 17, 17, 17, 17, 18, 18, 18, 18,
-        19, 19, 19, 19, 20, 20, 20, 20, 21, 21, 21, 21, 16, 199, 75};
-    static const uint16_t dbase[32] = { /* Distance codes 0..29 base */
-        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
-        257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145,
-        8193, 12289, 16385, 24577, 0, 0};
-    static const uint16_t dext[32] = { /* Distance codes 0..29 extra */
-        16, 16, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22,
-        23, 23, 24, 24, 25, 25, 26, 26, 27, 27,
-        28, 28, 29, 29, 64, 64};
 
     /*
        Process a set of code lengths to create a canonical Huffman code.  The
@@ -267,23 +295,23 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
         if (lens[sym] != 0) work[offs[lens[sym]]++] = (uint16_t)sym;
 
     /*
-       Create and fill in decoding tables.  In this loop, the table being
-       filled is at next and has curr index bits.  The code being used is huff
-       with length len.  That code is converted to an index by dropping drop
-       bits off of the bottom.  For codes where len is less than drop + curr,
-       those top drop + curr - len bits are incremented through all values to
-       fill the table with replicated entries.
+       Create and fill in decoding tables.  The code being used is huff with
+       length len, and the table being filled is at next and has curr index
+       bits.
 
-       root is the number of index bits for the root table.  When len exceeds
-       root, sub-tables are created pointed to by the root entry with an index
-       of the low root bits of huff.  This is saved in low to check for when a
-       new sub-table should be started.  drop is zero when the root table is
-       being filled, and drop is root when sub-tables are being filled.
+       root is the number of index bits for the root table.  Codes of up to
+       root bits go in the root table, with huff as their index.  When len
+       exceeds root, sub-tables are created pointed to by the root entry with
+       an index of the low root bits of huff.  This is saved in low to check
+       for when a new sub-table should be started.  The index in a sub-table is
+       huff without its low root bits.  For codes where len is less than
+       root + curr, those top root + curr - len bits are incremented through
+       all values to fill the sub-table with replicated entries.
 
        When a new sub-table is needed, it is necessary to look ahead in the
        code lengths to determine what size sub-table is needed.  The length
        counts are used for this, and so count[] is decremented as codes are
-       entered in the tables.
+       entered in the sub-tables.
 
        used keeps track of how many table entries have been allocated from the
        provided *table space.  It is checked for LENS and DIST tables against
@@ -291,30 +319,17 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
        the initial root table size constants.  See the comments in inftrees.h
        for more information.
 
-       sym increments through all symbols, and the loop terminates when
-       all codes of length max, i.e. all codes, have been processed.  This
-       routine permits incomplete codes, so another loop after this one fills
-       in the rest of the decoding tables with invalid code markers.
+       sym increments through all symbols, and the loops terminate when all
+       codes of length max, i.e. all codes, have been processed.  This routine
+       permits incomplete codes, so the code after the loops fills in the rest
+       of the decoding tables with invalid code markers.
      */
 
-    /* The packed table fill below reads and writes each entry as a single uint32_t. */
+    /* code_entry() and the fill below handle each entry as a single uint32_t. */
     Assert(sizeof(code) == 4, "code entry must be exactly 4 bytes");
 
     /* set up for code type */
-    switch (type) {
-    case CODES:
-        base = extra = work;    /* dummy value--not used */
-        match = 20;
-        break;
-    case LENS:
-        base = lbase;
-        extra = lext;
-        match = 257;
-        break;
-    case DISTS:
-        base = dbase;
-        extra = dext;
-    }
+    tmpl = type == DISTS ? dists_tmpl : lens_tmpl;
 
     /* initialize state for loop */
     rhuff = 0;                  /* starting code, reversed */
@@ -323,7 +338,6 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
     len = min;                  /* starting code length */
     next = *table;              /* current table to fill in */
     curr = root;                /* current table index bits */
-    drop = 0;                   /* current bits to drop from code for index */
     low = (unsigned)(-1);       /* trigger new sub-table when len > root */
     used = 1U << root;          /* use root table entries */
     mask = used - 1;            /* mask for comparing low */
@@ -333,89 +347,75 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
         (type == DISTS && used > ENOUGH_DISTS))
         return 1;
 
-    /* process all codes and make table entries */
-    for (;;) {
-        /* create table entry */
-        here.bits = (unsigned char)(len - drop);
-        if (LIKELY(work[sym] >= match)) {
-            unsigned op = extra[work[sym] - match];
-            here.op = COMBINE_OP(op, here.bits);
-            here.bits = COMBINE_BITS(here.bits, op);
-            here.val = base[work[sym] - match];
-        } else if (work[sym] + 1U < match) {
-            here.op = (unsigned char)0;
-            here.val = work[sym];
-        } else {
-            here.op = (unsigned char)(32 + 64);         /* end of block */
-            here.val = 0;
+    /* Codes of up to root bits go in the root table once each. Copying the table so far to its upper half
+       after each length repeats those entries for the next one. */
+    for (; len <= root; len++) {
+        for (unsigned n = count[len]; n > 0; n--) {
+            zng_memwrite_4(&next[huff], code_entry(&tmpl[work[sym]], len));
+            revs[sym++] = (uint16_t)huff;
+            /* backwards increment the len-bit code huff */
+            rhuff = (uint16_t)(rhuff + (0x8000u >> (len - 1)));
+            huff = zng_bitreverse16(rhuff);
         }
+        if (len < root)
+            memcpy(next + ((size_t)1 << len), next, sizeof(code) << len);
+    }
 
-        /* replicate for those indices with low len bits equal to huff */
-        incr = 1U << (len - drop);
-        fill = 1U << curr;
-        min = fill;                 /* save offset to next table */
-        {
-            /* `here` is a 4-byte struct that the compiler writes one field at a time.
-               Read it as a packed uint32_t so each slot is filled by a single store. */
-            uint32_t here_u32 = zng_memread_4(&here);
-            code *base_ptr = next + (huff >> drop);
-            unsigned step4 = incr << 2;
+    /* Longer codes go in sub-tables */
+    for (; len <= max; len++) {
+        for (; count[len] > 0; count[len]--) {
+            /* create new sub-table if needed */
+            if ((huff & mask) != low) {
+                /* increment past last table */
+                next += (size_t)1 << curr;
+
+                /* determine length of next table */
+                curr = len - root;
+                left = (int)(1 << curr);
+                while (curr + root < max) {
+                    left -= count[curr + root];
+                    if (left <= 0)
+                        break;
+                    curr++;
+                    left <<= 1;
+                }
+
+                /* check for enough space */
+                used += 1U << curr;
+                if ((type == LENS && used > ENOUGH_LENS) || (type == DISTS && used > ENOUGH_DISTS))
+                    return 1;
+
+                /* point entry in root table to sub-table */
+                low = huff & mask;
+                (*table)[low].op = (unsigned char)curr;
+                (*table)[low].bits = (unsigned char)root;
+                (*table)[low].val = (uint16_t)(next - *table);
+            }
+
+            /* replicate for those indices with low len bits equal to huff */
+            uint32_t entry = code_entry(&tmpl[work[sym]], len - root);
+            revs[sym++] = (uint16_t)huff;
+            code *base_ptr = next + (huff >> root);
+            unsigned step4;
+            incr = 1U << (len - root);
+            fill = 1U << curr;
+            step4 = incr << 2;
             /* Unroll by four so the slot addresses are independent. */
             while (fill >= step4) {
-                zng_memwrite_4(&base_ptr[fill - 1 * incr], here_u32);
-                zng_memwrite_4(&base_ptr[fill - 2 * incr], here_u32);
-                zng_memwrite_4(&base_ptr[fill - 3 * incr], here_u32);
-                zng_memwrite_4(&base_ptr[fill - 4 * incr], here_u32);
+                zng_memwrite_4(&base_ptr[fill - 1 * incr], entry);
+                zng_memwrite_4(&base_ptr[fill - 2 * incr], entry);
+                zng_memwrite_4(&base_ptr[fill - 3 * incr], entry);
+                zng_memwrite_4(&base_ptr[fill - 4 * incr], entry);
                 fill -= step4;
             }
             while (fill != 0) {
                 fill -= incr;
-                zng_memwrite_4(&base_ptr[fill], here_u32);
-            }
-        }
-
-        /* backwards increment the len-bit code huff */
-        rhuff = (uint16_t)(rhuff + (0x8000u >> (len - 1)));
-        huff = zng_bitreverse16(rhuff);
-
-        /* go to next symbol, update count, len */
-        sym++;
-        if (--(count[len]) == 0) {
-            if (len == max)
-                break;
-            len = lens[work[sym]];
-        }
-
-        /* create new sub-table if needed */
-        if (len > root && (huff & mask) != low) {
-            /* if first time, transition to sub-tables */
-            if (drop == 0)
-                drop = root;
-
-            /* increment past last table */
-            next += min;            /* here min is 1 << curr */
-
-            /* determine length of next table */
-            curr = len - drop;
-            left = (int)(1 << curr);
-            while (curr + drop < max) {
-                left -= count[curr + drop];
-                if (left <= 0)
-                    break;
-                curr++;
-                left <<= 1;
+                zng_memwrite_4(&base_ptr[fill], entry);
             }
 
-            /* check for enough space */
-            used += 1U << curr;
-            if ((type == LENS && used > ENOUGH_LENS) || (type == DISTS && used > ENOUGH_DISTS))
-                return 1;
-
-            /* point entry in root table to sub-table */
-            low = huff & mask;
-            (*table)[low].op = (unsigned char)curr;
-            (*table)[low].bits = (unsigned char)root;
-            (*table)[low].val = (uint16_t)(next - *table);
+            /* backwards increment the len-bit code huff */
+            rhuff = (uint16_t)(rhuff + (0x8000u >> (len - 1)));
+            huff = zng_bitreverse16(rhuff);
         }
     }
 
@@ -424,7 +424,7 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
        maximum code length that was allowed to get this far is one bit) */
     if (UNLIKELY(huff != 0)) {
         here.op = (unsigned char)64;            /* invalid code marker */
-        here.bits = (unsigned char)(len - drop);
+        here.bits = (unsigned char)max;
         here.val = (uint16_t)0;
         next[huff] = here;
     }
@@ -434,3 +434,214 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
     *bits = root;
     return 0;
 }
+
+#ifdef WHOLE_TABLE
+/* Bit positions of the whole_code fields in an entry stored as one uint64_t */
+#if BYTE_ORDER == LITTLE_ENDIAN
+#  define WHOLE_AT(little, big) (little)
+#else
+#  define WHOLE_AT(little, big) (big)
+#endif
+#define WHOLE_CODE   WHOLE_AT(0, 32)
+#define WHOLE_LIT1   WHOLE_AT(0, 56)
+#define WHOLE_LIT2   WHOLE_AT(8, 48)
+#define WHOLE_LOW    WHOLE_AT(0, 48)
+#define WHOLE_BASE   WHOLE_AT(16, 32)
+#define WHOLE_BEFORE WHOLE_AT(32, 24)
+#define WHOLE_TOTAL  WHOLE_AT(40, 16)
+#define WHOLE_COUNT  WHOLE_AT(48, 8)
+#define WHOLE_ADV    WHOLE_AT(56, 0)
+
+/* A length code together with one value of its extra bits */
+typedef struct {
+    uint16_t rev;       /* the reversed code and the extra bits */
+    uint8_t bits;
+    uint8_t length;
+    uint64_t part;      /* what it adds to an entry */
+} whole_length;
+
+/* A distance code */
+typedef struct {
+    uint16_t rev;       /* the reversed code */
+    uint16_t most;      /* longest match it allows in a whole entry */
+    uint64_t part;      /* what it adds to an entry */
+} whole_distance;
+
+static inline uint64_t whole_split(const code *here) {
+    return (uint64_t)zng_memread_4(here) << WHOLE_CODE | (uint64_t)WHOLE_SPLIT << WHOLE_TOTAL;
+}
+
+/* The entry of n literals that take bits bits, without the literals */
+static inline uint64_t whole_literals(unsigned n, unsigned bits) {
+    return (uint64_t)(uint16_t)(n - WHOLE_AWAY) << WHOLE_BASE | (uint64_t)63 << WHOLE_BEFORE |
+           (uint64_t)bits << WHOLE_TOTAL | (uint64_t)n << WHOLE_COUNT | (uint64_t)n << WHOLE_ADV;
+}
+
+static inline void whole_put(whole_code *Z_RESTRICT entries, uint8_t *Z_RESTRICT totals, unsigned index,
+                             uint64_t entry, unsigned total) {
+    zng_memwrite_8(&entries[index], entry);
+    totals[index] = (uint8_t)(total >= WHOLE_SPLIT ? WHOLE_SPLIT_FLAG : total);
+}
+
+/*
+   Build whole from the code lengths of the literal/length code, lens[0..nlen-1],
+   and of the distance code, lens[nlen..nlen+ndist-1].  lcode, lenbits, sorted
+   and revs are what zng_inflate_table() returned for the literal/length code.
+
+   Each index gets two literals or one when their codes fit in WHOLE_BITS bits,
+   or a match when its length code, length extra bits and distance code fit, it
+   has at most WHOLE_LONGEST bytes, and no distance of its distance code is
+   shorter than that.  Every other index gets a split entry.
+
+   Entries go in by the number of index bits they use.  Before those of len bits,
+   the table so far is copied to its upper half, which repeats every shorter
+   entry for all values of the bits after it.
+ */
+void Z_INTERNAL zng_inflate_whole(whole_table *whole, const uint16_t *lens, unsigned nlen, unsigned ndist,
+                                  const code *lcode, unsigned lenbits, const uint16_t *sorted, const uint16_t *revs) {
+    uint16_t ALIGNED_(16) count[MAX_BITS + 1];      /* number of codes of each length */
+    uint16_t ALIGNED_(16) lits[MAX_BITS + 1];       /* number of those that are literals */
+    /* For each number of bits, where these start in sorted, others, lengths and dists */
+    uint16_t sorted_at[MAX_BITS + 2], other_at[MAX_BITS + 2], length_at[MAX_BITS + 2], dist_at[MAX_BITS + 2];
+    uint16_t put[MAX_BITS + 2];                     /* where the next one goes */
+    uint16_t others[32];                            /* reversed codes of the symbols that aren't literals */
+    uint64_t other_entry[32];                       /* their split entries */
+    whole_length lengths[WHOLE_LONGEST], found[WHOLE_LONGEST];
+    whole_distance dists[30];
+    uint16_t dcount[MAX_BITS + 1] = {0};            /* number of distance codes of each length */
+    uint16_t dcode[MAX_BITS + 1];                   /* next distance code of each length */
+    const uint16_t *dlens = lens + nlen;
+    whole_code *Z_RESTRICT entries = whole->entry;
+    uint8_t *Z_RESTRICT totals = whole->total;
+    unsigned size = 1U << WHOLE_BITS, lmask = (1U << lenbits) - 1;
+    unsigned nlengths = 0, len, sym, i, j;
+    int left = 1;
+
+    count_lengths((uint16_t *)lens, 256, lits);
+    count_lengths((uint16_t *)lens + 256, (int)nlen - 256, count);
+    sorted_at[1] = other_at[1] = 0;
+    for (len = 1; len <= MAX_BITS; len++) {
+        other_at[len + 1] = (uint16_t)(other_at[len] + (len <= WHOLE_BITS ? count[len] : 0));
+        count[len] = (uint16_t)(count[len] + lits[len]);
+        sorted_at[len + 1] = (uint16_t)(sorted_at[len] + count[len]);
+        left = (left << 1) - count[len];
+    }
+
+    /* an incomplete code leaves indexes without a symbol */
+    if (UNLIKELY(left != 0)) {
+        for (i = 0; i < size; i++)
+            whole_put(entries, totals, i, whole_split(&lcode[i & lmask]), WHOLE_SPLIT);
+    }
+
+    /* In sorted, the literals of each code length come first and the other symbols follow in order, so
+       lengths ends up in order of match length for each number of bits */
+    memcpy(put, other_at, sizeof(put));
+    memset(length_at, 0, sizeof(length_at));
+    for (sym = 256; sym < nlen; sym++) {
+        len = lens[sym];
+        if (len == 0 || len > WHOLE_BITS)
+            continue;
+        i = put[len]++;
+        unsigned rev = revs[sorted_at[len] + lits[len] + i - other_at[len]];
+        others[i] = (uint16_t)rev;
+        if (sym == 256 || sym > 285) {
+            other_entry[i] = whole_split(&lcode[rev & lmask]);
+            continue;
+        }
+        unsigned extra = lens_tmpl[sym].bits, base = lens_tmpl[sym].val, bits = len + extra;
+        other_entry[i] = (uint64_t)((1U << extra) - 1) << WHOLE_LOW | (uint64_t)base << WHOLE_BASE |
+                         (uint64_t)len << WHOLE_BEFORE | (uint64_t)(WHOLE_SPLIT + bits) << WHOLE_TOTAL;
+        for (j = 0; j < 1U << extra && base + j <= WHOLE_LONGEST && bits < WHOLE_BITS; j++) {
+            whole_length *l = &found[nlengths++];
+            l->rev = (uint16_t)(rev | j << len);
+            l->bits = (uint8_t)bits;
+            l->length = (uint8_t)(base + j);
+            l->part = (uint64_t)bits << WHOLE_BEFORE | (uint64_t)bits << WHOLE_TOTAL | (uint64_t)(base + j) << WHOLE_ADV;
+            length_at[bits + 1]++;
+        }
+    }
+    for (len = 1; len <= MAX_BITS; len++)
+        length_at[len + 1] = (uint16_t)(length_at[len + 1] + length_at[len]);
+    memcpy(put, length_at, sizeof(put));
+    for (i = 0; i < nlengths; i++)
+        lengths[put[found[i].bits]++] = found[i];
+
+    memset(dist_at, 0, sizeof(dist_at));
+    for (sym = 0; sym < ndist; sym++) {
+        len = dlens[sym];
+        dcount[len]++;
+        if (sym < 30 && len != 0 && len < WHOLE_BITS)
+            dist_at[len + 1]++;
+    }
+    dcode[0] = dcount[0] = 0;
+    for (len = 1; len <= MAX_BITS; len++) {
+        dcode[len] = (uint16_t)((dcode[len - 1] + dcount[len - 1]) << 1);
+        dist_at[len + 1] = (uint16_t)(dist_at[len + 1] + dist_at[len]);
+    }
+    memcpy(put, dist_at, sizeof(put));
+    for (sym = 0; sym < ndist; sym++) {
+        len = dlens[sym];
+        if (len == 0)
+            continue;
+        unsigned rev = zng_bitreverse16(dcode[len]++) >> (16 - len);
+        if (sym >= 30 || len >= WHOLE_BITS)
+            continue;
+        unsigned extra = dists_tmpl[sym].bits, base = dists_tmpl[sym].val;
+        whole_distance *d = &dists[put[len]++];
+        d->rev = (uint16_t)rev;
+        d->most = (uint16_t)MIN(base, WHOLE_LONGEST);
+        d->part = (uint64_t)(uint16_t)~((1U << extra) - 1) << WHOLE_LOW | (uint64_t)(uint16_t)(0U - base) << WHOLE_BASE |
+                  (uint64_t)len << WHOLE_BEFORE | (uint64_t)(len + extra) << WHOLE_TOTAL;
+    }
+
+    for (len = 1; len <= WHOLE_BITS; len++) {
+        if (len > 1) {
+            unsigned half = 1U << (len - 1);
+            memcpy(entries + half, entries, sizeof(whole_code) * half);
+            memcpy(totals + half, totals, half);
+        }
+
+        /* one literal */
+        uint64_t entry = whole_literals(1, len);
+        for (i = sorted_at[len]; i < sorted_at[len] + (unsigned)lits[len]; i++)
+            whole_put(entries, totals, revs[i], entry | (uint64_t)sorted[i] << WHOLE_LIT1, len);
+
+        /* two literals, the first with a code of first bits */
+        entry = whole_literals(2, len);
+        for (unsigned first = 1; first < len; first++) {
+            unsigned second = len - first;
+            if (lits[first] == 0)
+                continue;
+            for (j = sorted_at[second]; j < sorted_at[second] + (unsigned)lits[second]; j++) {
+                uint64_t both = entry | (uint64_t)sorted[j] << WHOLE_LIT2;
+                unsigned high = (unsigned)revs[j] << first;
+                for (i = sorted_at[first]; i < sorted_at[first] + (unsigned)lits[first]; i++)
+                    whole_put(entries, totals, high | revs[i], both | (uint64_t)sorted[i] << WHOLE_LIT1, len);
+            }
+        }
+
+        /* the end of block and the length codes, until a whole match replaces them */
+        for (i = other_at[len]; i < other_at[len + 1]; i++)
+            whole_put(entries, totals, others[i], other_entry[i], WHOLE_SPLIT);
+
+        /* matches, the length with first bits */
+        for (unsigned first = 1; first < len; first++) {
+            unsigned second = len - first;
+            if (length_at[first] == length_at[first + 1])
+                continue;
+            for (j = dist_at[second]; j < dist_at[second + 1]; j++) {
+                const whole_distance *d = &dists[j];
+                unsigned high = (unsigned)d->rev << first, total = first + (uint8_t)(d->part >> WHOLE_TOTAL);
+                for (i = length_at[first]; i < length_at[first + 1] && lengths[i].length <= d->most; i++)
+                    whole_put(entries, totals, high | lengths[i].rev, d->part + lengths[i].part, total);
+            }
+        }
+    }
+
+    /* codes that don't fit in the index */
+    for (i = sorted_at[WHOLE_BITS + 1]; i < sorted_at[MAX_BITS + 1]; i++) {
+        unsigned index = revs[i] & (size - 1);
+        whole_put(entries, totals, index, whole_split(&lcode[index & lmask]), WHOLE_SPLIT);
+    }
+}
+#endif

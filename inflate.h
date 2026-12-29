@@ -108,7 +108,6 @@ struct ALIGNED_(64) inflate_state {
     unsigned long total;        /* protected copy of output count */
     PREFIX(gz_headerp) head;    /* where to save gzip header information */
     int back;                   /* bits back of last unprocessed length/lit */
-    int wide_len;               /* length codes allow matches over 34 bytes */
 
         /* sliding window */
     unsigned wbits;             /* current log base 2 of window size */
@@ -139,7 +138,8 @@ struct ALIGNED_(64) inflate_state {
     code *next;                 /* next available space in codes[] */
 
     uint16_t lens[320];         /* temporary storage for code lengths */
-    uint16_t work[288];         /* work area for code table building */
+    uint16_t work[288];         /* work area for code table building, the sorted symbols after it */
+    uint16_t revs[288];         /* reversed codes of the symbols in work */
     code codes[ENOUGH];         /* space for code tables */
 
     inflate_allocs *alloc_bufs; /* struct for handling memory allocations */
@@ -154,6 +154,12 @@ struct ALIGNED_(64) inflate_state {
 #endif
 #ifdef HAVE_ARCH_INFLATE_STATE
     arch_inflate_state arch;    /* architecture-specific extensions */
+#endif
+#ifdef WHOLE_TABLE
+    int whole_fixed;            /* whole holds the fixed codes */
+    int whole_on;               /* whole is set up for this block */
+    size_t block_start;         /* input count where the last fixed or dynamic block began, or SIZE_MAX */
+    whole_table whole;          /* whole literals and matches, for inflate_fast() */
 #endif
 #ifdef ARCH_32BIT
     int padding2[8];

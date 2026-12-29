@@ -169,15 +169,6 @@ typedef unsigned bits_t;
 #define EXTRA_BITS(old, here, op) \
     ((old & (((uint64_t)1 << here.bits) - 1)) >> (op & MAX_BITS))
 
-/* Build combined op field: preserves extra if not len/dist, else combines with code_bits */
-#define COMBINE_OP(extra, code_bits) \
-    ((unsigned char)((extra) & 16 ? (code_bits) | 16 : (extra)))
-
-/* Build combined bits field: code_bits + extra_bits from extra's low nibble for len/dist codes,
-   else code_bits alone, so that an invalid code is reported once its own bits are available */
-#define COMBINE_BITS(code_bits, extra) \
-    ((unsigned char)((extra) & 16 ? (code_bits) + ((extra) & 15) : (code_bits)))
-
 /* Trace macros for debugging */
 #define TRACE_LITERAL(val) \
     Tracevv((stderr, val >= 0x20 && val < 0x7f ? \
@@ -200,7 +191,7 @@ typedef unsigned bits_t;
    7 bytes (entry guarantees bits < 8), so the first iteration stays within
    the same bound. */
 #define INFLATE_FAST_MIN_HAVE 15
-#define INFLATE_FAST_MIN_LEFT 260  /* max output per token (258) + 2 */
+#define INFLATE_FAST_MIN_LEFT 292  /* max output per token (258) + 2 + one chunk written past the match (32) */
 #define INFLATE_FAST_MIN_SAFE 3    /* max unchecked literal writes per iteration */
 
 /* Load 64 bits from IN and place the bytes at offset BITS in the result. */
@@ -228,6 +219,23 @@ static Z_CHUNKCOPY_SAFE_INLINE uint8_t* chunkcopy_safe(uint8_t *out, uint8_t *fr
 
     /* For all cases without overlap, memcpy is ideal */
     if (!(olap_src || olap_dst)) {
+        if (len >= 16 && len <= 32) {           /* most matches: two fixed copies cost less than a call */
+            memcpy(out, from, 16);
+            memcpy(out + len - 16, from + len - 16, 16);
+            return out + len;
+        }
+        if (len >= 8 && len < 16) {
+            memcpy(out, from, 8);
+            memcpy(out + len - 8, from + len - 8, 8);
+            return out + len;
+        }
+        if (len >= 3 && len < 8) {
+            memcpy(out, from, 2);
+            memcpy(out + 2, from + 2, 1);
+            if (len >= 4)
+                memcpy(out + len - 4, from + len - 4, 4);
+            return out + len;
+        }
         memcpy(out, from, len);
         return out + len;
     }
@@ -237,46 +245,22 @@ static Z_CHUNKCOPY_SAFE_INLINE uint8_t* chunkcopy_safe(uint8_t *out, uint8_t *fr
         return out + len;
     }
 
-    /* We are emulating a self-modifying copy loop here. To do this in a way that doesn't produce undefined behavior,
-     * we have to get a bit clever. First if the overlap is such that src falls between dst and dst+len, we can do the
-     * initial bulk memcpy of the nonoverlapping region. Then, we can leverage the size of this to determine the safest
-     * atomic memcpy size we can pick such that we have non-overlapping regions. This effectively becomes a safe look
-     * behind or lookahead distance. */
-    size_t non_olap_size = (size_t)ABS(from - out);
+    /* Reading ahead of out slides memory down, memmove matches exactly. */
+    if (out < from) {
+        memmove(out, from, len);
+        return out + len;
+    }
 
-    /* So this doesn't give use a worst case scenario of function calls in a loop,
-     * we want to instead break this down into copy blocks of fixed lengths
-     *
-     * TODO: The memcpy calls aren't inlined on architectures with strict memory alignment
-     */
+    /* We are emulating a self-modifying copy loop here. The bytes in
+     * [from, out) already hold the pattern and every full block copied from
+     * the fixed source doubles the gap to the write cursor, so the copy
+     * stride doubles: dist, 2*dist, 4*dist, ... with non-overlapping
+     * memcpy regions throughout. */
     while (len) {
-        tocopy = MIN(non_olap_size, len);
+        tocopy = MIN((size_t)(out - from), len);
+        memcpy(out, from, tocopy);
+        out += tocopy;
         len -= tocopy;
-
-        while (tocopy >= 16) {
-            memcpy(out, from, 16);
-            out += 16;
-            from += 16;
-            tocopy -= 16;
-        }
-
-        if (tocopy >= 8) {
-            memcpy(out, from, 8);
-            out += 8;
-            from += 8;
-            tocopy -= 8;
-        }
-
-        if (tocopy >= 4) {
-            memcpy(out, from, 4);
-            out += 4;
-            from += 4;
-            tocopy -= 4;
-        }
-
-        while (tocopy--) {
-            *out++ = *from++;
-        }
     }
 
     return out;
