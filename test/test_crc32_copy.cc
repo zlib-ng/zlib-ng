@@ -57,9 +57,6 @@ TEST_CRC32_COPY(chorba, crc32_copy_chorba, 1)
 #    ifdef X86_SSE2
     TEST_CRC32_COPY(chorba_sse2, crc32_copy_chorba_sse2, test_cpu_features.x86.has_sse2)
 #    endif
-#    ifdef X86_SSE41
-    TEST_CRC32_COPY(chorba_sse41, crc32_copy_chorba_sse41, test_cpu_features.x86.has_sse41)
-#    endif
 #  endif
 #  ifdef ARM_CRC32
     TEST_CRC32_COPY(armv8, crc32_copy_armv8, test_cpu_features.arm.has_crc32)

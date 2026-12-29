@@ -1,7 +1,7 @@
 #include "zbuild.h"
 #include "arch_functions.h"
 
-#ifdef CRC32_CHORBA_FALLBACK
+#if defined(CRC32_CHORBA_FALLBACK) || defined(CRC32_CHORBA_SSE_FALLBACK)
 
 #if defined(__EMSCRIPTEN__)
 #  include "zutil_p.h"
@@ -13,14 +13,11 @@
 /* Implement Chorba algorithm from https://arxiv.org/abs/2412.16398 */
 #define bitbuffer_size_bytes (16 * 1024 * sizeof(chorba_word_t))
 #define bitbuffer_size_zwords (bitbuffer_size_bytes / sizeof(chorba_word_t))
-#define bitbuffer_size_qwords (bitbuffer_size_bytes / sizeof(uint64_t))
 
 #if defined(HAVE_MAY_ALIAS)
     typedef chorba_word_t __attribute__ ((__may_alias__)) chorba_worda_t;
-    typedef uint64_t __attribute__ ((__may_alias__)) uint64a_t;
 #else
     typedef chorba_word_t chorba_worda_t;
-    typedef uint64_t uint64a_t;
 #endif
 
 #define NEXT_ROUND(invec, a, b, c, d) \
@@ -40,56 +37,101 @@
         n5 = d4; \
     } while (0)
 
+/* The 32-bit kernel's shifted copies of a word, NEXT_ROUND in the 32-bit word */
+#define NEXT_ROUND_32(invec, x1, x2, x3, x4, x6, x7) \
+    do { \
+        x1 = ((invec) << 17); \
+        x2 = ((invec) >> 15) ^ ((invec) << 23); \
+        x3 = ((invec) >> 9) ^ ((invec) << 19); \
+        x4 = ((invec) >> 13); \
+        x6 = ((invec) << 12); \
+        x7 = ((invec) >> 20); \
+    } while (0)
+
 /* Input word k of the current round */
-#define CHORBA_IN(k) input[i / sizeof(chorba_word_t) + (k)]
+#define CHORBA_IN(k) round_in[k]
 
 /* XORs bitbuffer word k into an input word when src is BUF, and expands to nothing when NONE */
 #define CHORBA_XOR(src, k) CHORBA_XOR_##src(k)
 #define CHORBA_XOR_NONE(k)
-#define CHORBA_XOR_BUF(k) ^ bitbuffer[in_offset + (k)]
+#define CHORBA_XOR_BUF(k) ^ ring_in[k]
 
-/* Processes one 32-word round. lo and hi pick the bitbuffer source for words 0-21 and 22-31. */
+/* Processes one 32-word round. lo and hi pick the bitbuffer source for words 0-21 and 22-31.
+ * Each four words are stored once computed, so a word is dead 22 words after it. */
 #define CHORBA_ROUND(lo, hi) \
     do { \
         chorba_word_t in1, in2, in3, in4, in5, in6, in7, in8; \
         chorba_word_t in9, in10, in11, in12, in13, in14, in15, in16; \
         chorba_word_t in17, in18, in19, in20, in21, in22, in23, in24; \
         chorba_word_t in25, in26, in27, in28, in29, in30, in31, in32; \
-        int out_offset1 = ((i / sizeof(chorba_word_t)) + 14848) % bitbuffer_size_zwords; \
-        int out_offset2 = ((i / sizeof(chorba_word_t)) + 14880) % bitbuffer_size_zwords; \
+        const chorba_worda_t *round_in = input + i / sizeof(chorba_word_t); \
+        chorba_worda_t *ring_out1 = bitbuffer + ((i / sizeof(chorba_word_t)) + 14848) % bitbuffer_size_zwords; \
+        chorba_worda_t *ring_out2 = bitbuffer + ((i / sizeof(chorba_word_t)) + 14880) % bitbuffer_size_zwords; \
         \
         in1 = CHORBA_IN(0) ^ next1 CHORBA_XOR(lo, 0); \
         in2 = CHORBA_IN(1) ^ next2 CHORBA_XOR(lo, 1); \
         in3 = CHORBA_IN(2) ^ next3 CHORBA_XOR(lo, 2); \
         in4 = CHORBA_IN(3) ^ next4 CHORBA_XOR(lo, 3); \
+        ring_out1[22] = in1; \
+        ring_out1[23] = in2; \
+        ring_out1[24] = in3; \
+        ring_out1[25] = in4; \
         in5 = CHORBA_IN(4) ^ next5 CHORBA_XOR(lo, 4); \
         in6 = CHORBA_IN(5) ^ next6 CHORBA_XOR(lo, 5); \
         in7 = CHORBA_IN(6) ^ next7 CHORBA_XOR(lo, 6); \
         in8 = CHORBA_IN(7) ^ next8 ^ in1 CHORBA_XOR(lo, 7); \
+        ring_out1[26] = in5; \
+        ring_out1[27] = in6; \
+        ring_out1[28] = in7; \
+        ring_out1[29] = in8; \
         in9 = CHORBA_IN(8) ^ next9 ^ in2 CHORBA_XOR(lo, 8); \
         in10 = CHORBA_IN(9) ^ next10 ^ in3 CHORBA_XOR(lo, 9); \
         in11 = CHORBA_IN(10) ^ next11 ^ in4 CHORBA_XOR(lo, 10); \
         in12 = CHORBA_IN(11) ^ next12 ^ in1 ^ in5 CHORBA_XOR(lo, 11); \
+        ring_out1[30] = in9; \
+        ring_out1[31] = in10; \
+        ring_out2[0] = in11; \
+        ring_out2[1] = in12; \
         in13 = CHORBA_IN(12) ^ next13 ^ in2 ^ in6 CHORBA_XOR(lo, 12); \
         in14 = CHORBA_IN(13) ^ next14 ^ in3 ^ in7 CHORBA_XOR(lo, 13); \
         in15 = CHORBA_IN(14) ^ next15 ^ in4 ^ in8 CHORBA_XOR(lo, 14); \
         in16 = CHORBA_IN(15) ^ next16 ^ in5 ^ in9 CHORBA_XOR(lo, 15); \
+        ring_out2[2] = in13; \
+        ring_out2[3] = in14; \
+        ring_out2[4] = in15; \
+        ring_out2[5] = in16; \
         in17 = CHORBA_IN(16) ^ next17 ^ in6 ^ in10 CHORBA_XOR(lo, 16); \
         in18 = CHORBA_IN(17) ^ next18 ^ in7 ^ in11 CHORBA_XOR(lo, 17); \
         in19 = CHORBA_IN(18) ^ next19 ^ in8 ^ in12 CHORBA_XOR(lo, 18); \
         in20 = CHORBA_IN(19) ^ next20 ^ in9 ^ in13 CHORBA_XOR(lo, 19); \
+        ring_out2[6] = in17; \
+        ring_out2[7] = in18; \
+        ring_out2[8] = in19; \
+        ring_out2[9] = in20; \
         in21 = CHORBA_IN(20) ^ next21 ^ in10 ^ in14 CHORBA_XOR(lo, 20); \
         in22 = CHORBA_IN(21) ^ next22 ^ in11 ^ in15 CHORBA_XOR(lo, 21); \
         in23 = CHORBA_IN(22) ^ in1 ^ in12 ^ in16 CHORBA_XOR(hi, 22); \
         in24 = CHORBA_IN(23) ^ in2 ^ in13 ^ in17 CHORBA_XOR(hi, 23); \
+        ring_out2[10] = in21; \
+        ring_out2[11] = in22; \
+        ring_out2[12] = in23; \
+        ring_out2[13] = in24; \
         in25 = CHORBA_IN(24) ^ in3 ^ in14 ^ in18 CHORBA_XOR(hi, 24); \
         in26 = CHORBA_IN(25) ^ in4 ^ in15 ^ in19 CHORBA_XOR(hi, 25); \
         in27 = CHORBA_IN(26) ^ in5 ^ in16 ^ in20 CHORBA_XOR(hi, 26); \
         in28 = CHORBA_IN(27) ^ in6 ^ in17 ^ in21 CHORBA_XOR(hi, 27); \
+        ring_out2[14] = in25; \
+        ring_out2[15] = in26; \
+        ring_out2[16] = in27; \
+        ring_out2[17] = in28; \
         in29 = CHORBA_IN(28) ^ in7 ^ in18 ^ in22 CHORBA_XOR(hi, 28); \
         in30 = CHORBA_IN(29) ^ in8 ^ in19 ^ in23 CHORBA_XOR(hi, 29); \
         in31 = CHORBA_IN(30) ^ in9 ^ in20 ^ in24 CHORBA_XOR(hi, 30); \
         in32 = CHORBA_IN(31) ^ in10 ^ in21 ^ in25 CHORBA_XOR(hi, 31); \
+        ring_out2[18] = in29; \
+        ring_out2[19] = in30; \
+        ring_out2[20] = in31; \
+        ring_out2[21] = in32; \
         \
         next1 = in11 ^ in22 ^ in26; \
         next2 = in12 ^ in23 ^ in27; \
@@ -113,40 +155,322 @@
         next20 = in30; \
         next21 = in31; \
         next22 = in32; \
-        \
-        bitbuffer[out_offset1 + 22] = in1; \
-        bitbuffer[out_offset1 + 23] = in2; \
-        bitbuffer[out_offset1 + 24] = in3; \
-        bitbuffer[out_offset1 + 25] = in4; \
-        bitbuffer[out_offset1 + 26] = in5; \
-        bitbuffer[out_offset1 + 27] = in6; \
-        bitbuffer[out_offset1 + 28] = in7; \
-        bitbuffer[out_offset1 + 29] = in8; \
-        bitbuffer[out_offset1 + 30] = in9; \
-        bitbuffer[out_offset1 + 31] = in10; \
-        bitbuffer[out_offset2 + 0] = in11; \
-        bitbuffer[out_offset2 + 1] = in12; \
-        bitbuffer[out_offset2 + 2] = in13; \
-        bitbuffer[out_offset2 + 3] = in14; \
-        bitbuffer[out_offset2 + 4] = in15; \
-        bitbuffer[out_offset2 + 5] = in16; \
-        bitbuffer[out_offset2 + 6] = in17; \
-        bitbuffer[out_offset2 + 7] = in18; \
-        bitbuffer[out_offset2 + 8] = in19; \
-        bitbuffer[out_offset2 + 9] = in20; \
-        bitbuffer[out_offset2 + 10] = in21; \
-        bitbuffer[out_offset2 + 11] = in22; \
-        bitbuffer[out_offset2 + 12] = in23; \
-        bitbuffer[out_offset2 + 13] = in24; \
-        bitbuffer[out_offset2 + 14] = in25; \
-        bitbuffer[out_offset2 + 15] = in26; \
-        bitbuffer[out_offset2 + 16] = in27; \
-        bitbuffer[out_offset2 + 17] = in28; \
-        bitbuffer[out_offset2 + 18] = in29; \
-        bitbuffer[out_offset2 + 19] = in30; \
-        bitbuffer[out_offset2 + 20] = in31; \
-        bitbuffer[out_offset2 + 21] = in32; \
     } while (0)
+
+/* Word k of the stream at byte i, with whatever the buffer still owes it folded in */
+#define CHORBA_TAIL_WORD(k) \
+    CHORBA_WORD_FROM_LE(input[i / sizeof(chorba_word_t) + (k)] ^ pending[(i / sizeof(chorba_word_t) + (k)) & mask])
+
+/* One word through the kernel, the carries shifting down behind it */
+#if CHORBA_W == 8
+#  define CHORBA_TAIL_FOLD(in1) do { \
+        uint64_t a1, a2, a3, a4; \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        next1 = next2; \
+        next2 = next3 ^ a1; \
+        next3 = next4 ^ a2; \
+        next4 = next5 ^ a3; \
+        next5 = a4; \
+    } while (0)
+#else
+#  define CHORBA_TAIL_FOLD(in1) do { \
+        uint32_t x1, x2, x3, x4, x6, x7; \
+        NEXT_ROUND_32(in1, x1, x2, x3, x4, x6, x7); \
+        next1 = next2; \
+        next2 = next3; \
+        next3 = next4; \
+        next4 = next5 ^ x1; \
+        next5 = next6 ^ x2; \
+        next6 = next7 ^ x3; \
+        next7 = next8 ^ x4; \
+        next8 = next9; \
+        next9 = next10 ^ x6; \
+        next10 = x7; \
+    } while (0)
+#endif
+
+/* Folds the stream from byte i down to its carry words and finishes it with the byte table */
+Z_INTERNAL Z_NOINLINE uint32_t chorba_small_tail(const uint8_t *buf, size_t i, size_t len, const chorba_word_t *pending_buf,
+                                                 size_t mask, CHORBA_CARRY_PARAMS) {
+    /* The calling function ensured that this is aligned correctly */
+    const chorba_worda_t *input = (const chorba_worda_t*)buf;
+    const chorba_worda_t *pending = (const chorba_worda_t*)pending_buf;
+    static const chorba_word_t nothing_owed = 0;
+    chorba_word_t final[CHORBA_CARRY_WORDS + 1] = {0};
+
+    if (pending == NULL) {
+        pending = &nothing_owed;
+        mask = 0;
+    }
+
+#if CHORBA_W == 8
+    /* Four-word rounds while more than 72 bytes remain */
+    for (; i + 72 < len; i += 32) {
+        uint64_t in1, in2, in3, in4;
+        uint64_t a1, a2, a3, a4;
+        uint64_t b1, b2, b3, b4;
+        uint64_t c1, c2, c3, c4;
+        uint64_t d1, d2, d3, d4;
+
+        in1 = CHORBA_TAIL_WORD(0) ^ next1;
+        in2 = CHORBA_TAIL_WORD(1) ^ next2;
+        NEXT_ROUND(in1, a1, a2, a3, a4);
+        NEXT_ROUND(in2, b1, b2, b3, b4);
+        in3 = CHORBA_TAIL_WORD(2) ^ next3 ^ a1;
+        in4 = CHORBA_TAIL_WORD(3) ^ next4 ^ a2 ^ b1;
+        NEXT_ROUND(in3, c1, c2, c3, c4);
+        NEXT_ROUND(in4, d1, d2, d3, d4);
+        ACCUM_ROUND(next1, next2, next3, next4, next5);
+    }
+#endif
+    /* One word at a time while more than the carry words would remain */
+    for (; i + sizeof(final) <= len; i += sizeof(chorba_word_t)) {
+        chorba_word_t in1 = CHORBA_TAIL_WORD(0) ^ next1;
+        CHORBA_TAIL_FOLD(in1);
+    }
+
+    memcpy(final, input + (i / sizeof(chorba_word_t)), len - i);
+    /* The buffer still owes the last words */
+    for (size_t j = 0; j < (len - i + sizeof(chorba_word_t) - 1) / sizeof(chorba_word_t); j++)
+        final[j] ^= pending[(i / sizeof(chorba_word_t) + j) & mask];
+    /* The low 32 bits of the first carry ride in the register, the bits above them are owed */
+    final[0] ^= CHORBA_WORD_TO_LE(next1 & ~(chorba_word_t)UINT32_MAX);
+    final[1] ^= CHORBA_WORD_TO_LE(next2);
+    final[2] ^= CHORBA_WORD_TO_LE(next3);
+    final[3] ^= CHORBA_WORD_TO_LE(next4);
+    final[4] ^= CHORBA_WORD_TO_LE(next5);
+#if CHORBA_W == 4
+    final[5] ^= Z_U32_TO_LE(next6);
+    final[6] ^= Z_U32_TO_LE(next7);
+    final[7] ^= Z_U32_TO_LE(next8);
+    final[8] ^= Z_U32_TO_LE(next9);
+    final[9] ^= Z_U32_TO_LE(next10);
+#endif
+
+    /* Fewer bytes than final holds */
+    return ~crc32_copy_small((uint32_t)next1, NULL, (uint8_t*)final, len - i, sizeof(final) - 1, 0);
+}
+
+/* Word k past byte i of the stream. BUF folds in what the buffer owes it, through skew */
+#define CHORBA_SMALL_IN(src, k) Z_U64_FROM_LE(input[i / sizeof(uint64_t) + (k)] CHORBA_SMALL_XOR_##src(k))
+#define CHORBA_SMALL_XOR_NONE(k)
+#define CHORBA_SMALL_XOR_BUF(k) ^ pending[i / sizeof(uint64_t) + (k) + skew]
+
+/* Forty words of the small variant: eight folded forward, then eight four-word rounds.
+ * Advances i by 288 bytes, the caller's loop adds the last 32. */
+#define CHORBA_SMALL_ROUNDS(src) \
+    do { \
+        uint64_t in1; \
+        uint64_t in2; \
+        uint64_t in3; \
+        uint64_t in4; \
+        uint64_t a1, a2, a3, a4; \
+        uint64_t b1, b2, b3, b4; \
+        uint64_t c1, c2, c3, c4; \
+        uint64_t d1, d2, d3, d4; \
+        \
+        uint64_t chorba1 = CHORBA_SMALL_IN(src, 0) ^ next1; \
+        uint64_t chorba2 = CHORBA_SMALL_IN(src, 1) ^ next2; \
+        uint64_t chorba3 = CHORBA_SMALL_IN(src, 2) ^ next3; \
+        uint64_t chorba4 = CHORBA_SMALL_IN(src, 3) ^ next4; \
+        uint64_t chorba5 = CHORBA_SMALL_IN(src, 4) ^ next5; \
+        uint64_t chorba6 = CHORBA_SMALL_IN(src, 5); \
+        uint64_t chorba7 = CHORBA_SMALL_IN(src, 6) ^ chorba1; \
+        uint64_t chorba8 = CHORBA_SMALL_IN(src, 7) ^ chorba2; \
+        \
+        i += 8 * 8; \
+        \
+        /* 0-3 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ chorba3; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ chorba4 ^ chorba1; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ a1 ^ chorba5 ^ chorba2 ^ chorba1; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ a2 ^ b1 ^ chorba6 ^ chorba3 ^ chorba2; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        /* chorba5 already consumed next5, clear it so ACCUM_ROUND \
+           does not xor the stale value into next1 */ \
+        next5 = 0; \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 4-7 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba7 ^ chorba4 ^ chorba3; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba8 ^ chorba5 ^ chorba4; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba6 ^ chorba5; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba7 ^ chorba6; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 8-11 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba8 ^ chorba7 ^ chorba1; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba8 ^ chorba2; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba3; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba4; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 12-15 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba5 ^ chorba1; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba6 ^ chorba2 ^ chorba1; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba7 ^ chorba3 ^ chorba2 ^ chorba1; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba4 ^ chorba3 ^ chorba2; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 16-19 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba5 ^ chorba4 ^ chorba3 ^ chorba1; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba6 ^ chorba5 ^ chorba4 ^ chorba1 ^ chorba2; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba7 ^ chorba6 ^ chorba5 ^ chorba2 ^ chorba3; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba7 ^ chorba6 ^ chorba3 ^ chorba4 ^ chorba1; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 20-23 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba8 ^ chorba7 ^ chorba4 ^ chorba5 ^ chorba2 ^ chorba1; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba8 ^ chorba5 ^ chorba6 ^ chorba3 ^ chorba2; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba7 ^ chorba6 ^ chorba4 ^ chorba3 ^ chorba1; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba7 ^ chorba5 ^ chorba4 ^ chorba2 ^ chorba1; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 24-27 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba8 ^ chorba6 ^ chorba5 ^ chorba3 ^ chorba2 ^ chorba1; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba7 ^ chorba6 ^ chorba4 ^ chorba3 ^ chorba2; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba8 ^ chorba7 ^ chorba5 ^ chorba4 ^ chorba3; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba6 ^ chorba5 ^ chorba4; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+        \
+        i += 32; \
+        \
+        /* 28-31 */ \
+        in1 = CHORBA_SMALL_IN(src, 0) ^ next1 ^ chorba7 ^ chorba6 ^ chorba5; \
+        in2 = CHORBA_SMALL_IN(src, 1) ^ next2 ^ chorba8 ^ chorba7 ^ chorba6; \
+        \
+        NEXT_ROUND(in1, a1, a2, a3, a4); \
+        \
+        NEXT_ROUND(in2, b1, b2, b3, b4); \
+        \
+        in3 = CHORBA_SMALL_IN(src, 2) ^ next3 ^ a1 ^ chorba8 ^ chorba7; \
+        in4 = CHORBA_SMALL_IN(src, 3) ^ next4 ^ a2 ^ b1 ^ chorba8; \
+        \
+        NEXT_ROUND(in3, c1, c2, c3, c4); \
+        \
+        NEXT_ROUND(in4, d1, d2, d3, d4); \
+        \
+        ACCUM_ROUND(next1, next2, next3, next4, next5); \
+    } while (0)
+
+#if CHORBA_W == 8
+/* Finishes a buffered variant. Forty-word rounds run while the buffer goes on without wrapping,
+ * single words carry the stream up to a wrap, and the tail folds what is left. */
+Z_INTERNAL Z_NOINLINE uint32_t chorba_buffered_tail(const uint8_t *buf, size_t i, size_t len,
+                                                    const chorba_word_t *pending_buf, size_t mask) {
+    /* The calling function ensured that this is aligned correctly */
+    const chorba_worda_t *input = (const chorba_worda_t*)buf;
+    const chorba_worda_t *pending = (const chorba_worda_t*)pending_buf;
+    uint64_t next1 = 0;
+    uint64_t next2 = 0;
+    uint64_t next3 = 0;
+    uint64_t next4 = 0;
+    uint64_t next5 = 0;
+
+    for (;;) {
+        for (; (i + 256 + 40 + 32 + 32) < len && mask - ((i / sizeof(uint64_t)) & mask) >= 39; i += 32) {
+            /* From a stream word's index to its place in the buffer, constant until the wrap */
+            size_t skew = ((i / sizeof(uint64_t)) & mask) - (i / sizeof(uint64_t));
+            CHORBA_SMALL_ROUNDS(BUF);
+        }
+        if ((i + 256 + 40 + 32 + 32) >= len)
+            break;
+        /* Fewer than forty words before the buffer wraps */
+        do {
+            uint64_t in1 = CHORBA_TAIL_WORD(0) ^ next1;
+            CHORBA_TAIL_FOLD(in1);
+            i += sizeof(uint64_t);
+        } while (((i / sizeof(uint64_t)) & mask) != 0);
+    }
+
+    return chorba_small_tail(buf, i, len, pending_buf, mask, next1, next2, next3, next4, next5);
+}
+#endif
+
+#endif /* CRC32_CHORBA_FALLBACK || CRC32_CHORBA_SSE_FALLBACK */
+
+#ifdef CRC32_CHORBA_FALLBACK
 
 /**
  * Implements the Chorba algorithm for CRC32 computation (https://arxiv.org/abs/2412.16398).
@@ -161,7 +485,7 @@
  * @param len Length of input data
  * @return Computed CRC32 value
  *
- * @note Requires minimum input size of 118960 + 512 bytes
+ * @note Requires minimum input size of 29750 words, 238000 bytes on 64-bit builds
  * @note Uses 128KB temporary buffer
  */
 Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8_t *buf, size_t len) {
@@ -170,10 +494,8 @@ Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8
 #else
     ALIGNED_(16) chorba_worda_t bitbuffer[bitbuffer_size_zwords];
 #endif
-    uint64a_t *bitbuffer_qwords = (uint64a_t*)bitbuffer;
     /* The calling function ensured that this is aligned correctly */
     const chorba_worda_t* input = (const chorba_worda_t*)buf;
-    const uint64a_t* input_qwords = (const uint64a_t*)buf;
 
     size_t i = 0;
 
@@ -200,7 +522,6 @@ Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8
     chorba_word_t next20 = 0;
     chorba_word_t next21 = 0;
     chorba_word_t next22 = 0;
-    crc = 0;
 
     // do a first pass to zero out bitbuffer
     for (; i < (14848 * sizeof(chorba_word_t)); i += (32 * sizeof(chorba_word_t))) {
@@ -209,12 +530,12 @@ Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8
 
     // one intermediate pass where we pull half the values
     for (; i < (14880 * sizeof(chorba_word_t)); i += (32 * sizeof(chorba_word_t))) {
-        int in_offset = (i / sizeof(chorba_word_t)) % bitbuffer_size_zwords;
+        const chorba_worda_t *ring_in = bitbuffer + (i / sizeof(chorba_word_t)) % bitbuffer_size_zwords;
         CHORBA_ROUND(NONE, BUF);
     }
 
     for (; (i + (14870 + 64) * sizeof(chorba_word_t)) < len; i += (32 * sizeof(chorba_word_t))) {
-        int in_offset = (i / sizeof(chorba_word_t)) % bitbuffer_size_zwords;
+        const chorba_worda_t *ring_in = bitbuffer + (i / sizeof(chorba_word_t)) % bitbuffer_size_zwords;
         CHORBA_ROUND(BUF, BUF);
     }
 
@@ -245,195 +566,108 @@ Z_INTERNAL uint32_t crc32_chorba_118960_nondestructive(uint32_t crc, const uint8
         bitbuffer[(j + (i / sizeof(chorba_word_t))) % bitbuffer_size_zwords] = 0;
     }
 
-    uint64_t next1_64 = 0;
-    uint64_t next2_64 = 0;
-    uint64_t next3_64 = 0;
-    uint64_t next4_64 = 0;
-    uint64_t next5_64 = 0;
-    uint64_t final[9] = {0};
-
-    for (; (i + 72 < len); i += 32) {
-        uint64_t in1;
-        uint64_t in2;
-        uint64_t in3;
-        uint64_t in4;
-        uint64_t a1, a2, a3, a4;
-        uint64_t b1, b2, b3, b4;
-        uint64_t c1, c2, c3, c4;
-        uint64_t d1, d2, d3, d4;
-
-
-        in1 = input_qwords[i / sizeof(uint64_t)] ^ bitbuffer_qwords[(i / sizeof(uint64_t)) % bitbuffer_size_qwords];
-        in2 = input_qwords[i / sizeof(uint64_t) + 1] ^ bitbuffer_qwords[(i / sizeof(uint64_t) + 1) % bitbuffer_size_qwords];
-        in1 = Z_U64_FROM_LE(in1) ^ next1_64;
-        in2 = Z_U64_FROM_LE(in2) ^ next2_64;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = input_qwords[i / sizeof(uint64_t) + 2] ^ bitbuffer_qwords[(i / sizeof(uint64_t) + 2) % bitbuffer_size_qwords];
-        in4 = input_qwords[i / sizeof(uint64_t) + 3] ^ bitbuffer_qwords[(i / sizeof(uint64_t) + 3) % bitbuffer_size_qwords];
-        in3 = Z_U64_FROM_LE(in3) ^ next3_64 ^ a1;
-        in4 = Z_U64_FROM_LE(in4) ^ next4_64 ^ a2 ^ b1;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1_64, next2_64, next3_64, next4_64, next5_64);
-    }
-
-    memcpy(final, input_qwords + (i / sizeof(uint64_t)), len-i);
-    final[0] ^= Z_U64_TO_LE(next1_64);
-    final[1] ^= Z_U64_TO_LE(next2_64);
-    final[2] ^= Z_U64_TO_LE(next3_64);
-    final[3] ^= Z_U64_TO_LE(next4_64);
-    final[4] ^= Z_U64_TO_LE(next5_64);
-
-    /* The ring still owes the last words */
-    for (size_t j = 0; j < (len - i + sizeof(uint64_t) - 1) / sizeof(uint64_t); j++) {
-        final[j] ^= bitbuffer_qwords[(i / sizeof(uint64_t) + j) % bitbuffer_size_qwords];
-    }
-
-    /* At most 72 bytes */
-    crc = crc32_copy_small(crc, NULL, (uint8_t*)final, len-i, 72, 0);
+    crc = chorba_buffered_tail(buf, i, len, (const chorba_word_t*)bitbuffer, bitbuffer_size_zwords - 1);
 
 #if defined(__EMSCRIPTEN__)
     zng_free(bitbuffer);
 #endif
-    return ~crc;
+    return crc;
 }
 
 #  if CHORBA_W == 8
-/* Implement Chorba algorithm from https://arxiv.org/abs/2412.16398 */
-Z_INTERNAL uint32_t crc32_chorba_32768_nondestructive(uint32_t crc, const uint8_t *buf, size_t len) {
+/* AArch64 folds a shift into each XOR, and in-order RISC-V cores are bound by the medium variant's
+ * loads and stores, so the small variant keeps up with or outruns the medium one on both */
+#    if !(defined(ARCH_ARM) && defined(ARCH_64BIT)) && !defined(ARCH_RISCV)
+#      define CHORBA_USE_MEDIUM
+/* Implement Chorba algorithm from https://arxiv.org/abs/2412.16398. Kept out of the dispatcher, so
+ * shorter inputs do not pay for its 16 KB stack frame. */
+static Z_NOINLINE uint32_t crc32_chorba_medium_nondestructive(uint32_t crc, const uint8_t *buf, size_t len) {
     /* The calling function ensured that this is aligned correctly */
     const uint64_t* input = (const uint64_t*)buf;
-    uint64_t bitbuffer[32768 / sizeof(uint64_t)];
-    memset(bitbuffer, 0, 32768);
-    bitbuffer[0] = Z_U64_TO_LE(~crc);
-
-    crc = 0;
-
+    uint64_t bitbuffer[CHORBA_SLIDE_WORDS + 8];
+    size_t base = 0;   /* stream word at the front of the buffer */
     size_t i = 0;
 
-    for(; i + 300*8+64 < len; i += 64) {
-        uint64_t in1, in2, in3, in4;
-        uint64_t in5, in6, in7, in8;
-        size_t in_offset = (i/8);
+    /* Words below 300 are folded into before any block stores them, words from 300 are stored first */
+    memset(bitbuffer, 0, 300 * sizeof(uint64_t));
+    bitbuffer[0] = Z_U64_TO_LE(~crc);
 
-        in1 = input[i / sizeof(uint64_t) + 0] ^ bitbuffer[in_offset + 0];
-        in2 = input[i / sizeof(uint64_t) + 1] ^ bitbuffer[in_offset + 1];
-        in3 = input[i / sizeof(uint64_t) + 2] ^ bitbuffer[in_offset + 2];
-        in4 = input[i / sizeof(uint64_t) + 3] ^ bitbuffer[in_offset + 3];
-        in5 = input[i / sizeof(uint64_t) + 4] ^ bitbuffer[in_offset + 4];
-        in6 = input[i / sizeof(uint64_t) + 5] ^ bitbuffer[in_offset + 5];
-        in7 = input[i / sizeof(uint64_t) + 6] ^ bitbuffer[in_offset + 6];
-        in8 = input[i / sizeof(uint64_t) + 7] ^ bitbuffer[in_offset + 7];
+    for (;;) {
+        /* Blocks while the buffer has room for the 300 words ahead. The slide stays outside this
+         * loop, since a branch in it stops GCC from vectorizing the rounds. */
+        size_t stop = (base + CHORBA_SLIDE_WORDS - 300 - 8) * sizeof(uint64_t);
+        for (; i + 300*8+64 < len && i <= stop; i += 64) {
+            uint64_t in1, in2, in3, in4;
+            uint64_t in5, in6, in7, in8;
+            /* Offsets from one pointer per block, since RISC-V addressing adds only a 12-bit offset */
+            uint64_t *bb = bitbuffer + (i/8 - base);
+            const uint64_t *in = input + i/8;
 
-        // [0, 145, 183, 211]
+            in1 = in[0] ^ bb[0];
+            in2 = in[1] ^ bb[1];
+            in3 = in[2] ^ bb[2];
+            in4 = in[3] ^ bb[3];
+            in5 = in[4] ^ bb[4];
+            in6 = in[5] ^ bb[5];
+            in7 = in[6] ^ bb[6];
+            in8 = in[7] ^ bb[7];
 
-        bitbuffer[(i/8 + 0 + 145)] ^= in1;
-        bitbuffer[(i/8 + 1 + 145)] ^= in2;
-        bitbuffer[(i/8 + 2 + 145)] ^= in3;
-        bitbuffer[(i/8 + 3 + 145)] ^= in4;
-        bitbuffer[(i/8 + 4 + 145)] ^= in5;
-        bitbuffer[(i/8 + 5 + 145)] ^= in6;
-        bitbuffer[(i/8 + 6 + 145)] ^= in7;
-        bitbuffer[(i/8 + 7 + 145)] ^= in8;
+            // [0, 145, 183, 211]
 
-        bitbuffer[(i/8 + 0 + 183)] ^= in1;
-        bitbuffer[(i/8 + 1 + 183)] ^= in2;
-        bitbuffer[(i/8 + 2 + 183)] ^= in3;
-        bitbuffer[(i/8 + 3 + 183)] ^= in4;
-        bitbuffer[(i/8 + 4 + 183)] ^= in5;
-        bitbuffer[(i/8 + 5 + 183)] ^= in6;
-        bitbuffer[(i/8 + 6 + 183)] ^= in7;
-        bitbuffer[(i/8 + 7 + 183)] ^= in8;
+            bb[0 + 145] ^= in1;
+            bb[1 + 145] ^= in2;
+            bb[2 + 145] ^= in3;
+            bb[3 + 145] ^= in4;
+            bb[4 + 145] ^= in5;
+            bb[5 + 145] ^= in6;
+            bb[6 + 145] ^= in7;
+            bb[7 + 145] ^= in8;
 
-        bitbuffer[(i/8 + 0 + 211)] ^= in1;
-        bitbuffer[(i/8 + 1 + 211)] ^= in2;
-        bitbuffer[(i/8 + 2 + 211)] ^= in3;
-        bitbuffer[(i/8 + 3 + 211)] ^= in4;
-        bitbuffer[(i/8 + 4 + 211)] ^= in5;
-        bitbuffer[(i/8 + 5 + 211)] ^= in6;
-        bitbuffer[(i/8 + 6 + 211)] ^= in7;
-        bitbuffer[(i/8 + 7 + 211)] ^= in8;
+            bb[0 + 183] ^= in1;
+            bb[1 + 183] ^= in2;
+            bb[2 + 183] ^= in3;
+            bb[3 + 183] ^= in4;
+            bb[4 + 183] ^= in5;
+            bb[5 + 183] ^= in6;
+            bb[6 + 183] ^= in7;
+            bb[7 + 183] ^= in8;
 
-        bitbuffer[(i/8 + 0 + 300)] = in1;
-        bitbuffer[(i/8 + 1 + 300)] = in2;
-        bitbuffer[(i/8 + 2 + 300)] = in3;
-        bitbuffer[(i/8 + 3 + 300)] = in4;
-        bitbuffer[(i/8 + 4 + 300)] = in5;
-        bitbuffer[(i/8 + 5 + 300)] = in6;
-        bitbuffer[(i/8 + 6 + 300)] = in7;
-        bitbuffer[(i/8 + 7 + 300)] = in8;
+            bb[0 + 211] ^= in1;
+            bb[1 + 211] ^= in2;
+            bb[2 + 211] ^= in3;
+            bb[3 + 211] ^= in4;
+            bb[4 + 211] ^= in5;
+            bb[5 + 211] ^= in6;
+            bb[6 + 211] ^= in7;
+            bb[7 + 211] ^= in8;
+
+            bb[0 + 300] = in1;
+            bb[1 + 300] = in2;
+            bb[2 + 300] = in3;
+            bb[3 + 300] = in4;
+            bb[4 + 300] = in5;
+            bb[5 + 300] = in6;
+            bb[6 + 300] = in7;
+            bb[7 + 300] = in8;
+        }
+        if (i + 300*8+64 >= len)
+            break;
+        memcpy(bitbuffer, bitbuffer + (i/8 - base), 300 * sizeof(uint64_t));
+        base = i/8;
     }
 
-    uint64_t next1_64 = 0;
-    uint64_t next2_64 = 0;
-    uint64_t next3_64 = 0;
-    uint64_t next4_64 = 0;
-    uint64_t next5_64 = 0;
-    uint64_t final[9] = {0};
-
-    for (; (i + 72 < len); i += 32) {
-        uint64_t in1;
-        uint64_t in2;
-        uint64_t in3;
-        uint64_t in4;
-        uint64_t a1, a2, a3, a4;
-        uint64_t b1, b2, b3, b4;
-        uint64_t c1, c2, c3, c4;
-        uint64_t d1, d2, d3, d4;
-
-
-        in1 = input[i / sizeof(uint64_t)] ^ bitbuffer[(i / sizeof(uint64_t))];
-        in2 = input[(i + 8) / sizeof(uint64_t)] ^ bitbuffer[(i / sizeof(uint64_t) + 1)];
-        in1 = Z_U64_FROM_LE(in1) ^ next1_64;
-        in2 = Z_U64_FROM_LE(in2) ^ next2_64;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = input[(i + 16) / sizeof(uint64_t)] ^ bitbuffer[(i / sizeof(uint64_t) + 2)];
-        in4 = input[(i + 24) / sizeof(uint64_t)] ^ bitbuffer[(i / sizeof(uint64_t) + 3)];
-        in3 = Z_U64_FROM_LE(in3) ^ next3_64 ^ a1;
-        in4 = Z_U64_FROM_LE(in4) ^ next4_64 ^ a2 ^ b1;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1_64, next2_64, next3_64, next4_64, next5_64);
-
-    }
-
-    memcpy(final, input+(i / sizeof(uint64_t)), len-i);
-    final[0] ^= Z_U64_TO_LE(next1_64);
-    final[1] ^= Z_U64_TO_LE(next2_64);
-    final[2] ^= Z_U64_TO_LE(next3_64);
-    final[3] ^= Z_U64_TO_LE(next4_64);
-    final[4] ^= Z_U64_TO_LE(next5_64);
-
-    /* The buffer still owes the last words */
-    for (size_t j = 0; j < (len - i + sizeof(uint64_t) - 1) / sizeof(uint64_t); j++) {
-        final[j] ^= bitbuffer[i / sizeof(uint64_t) + j];
-    }
-
-    /* At most 72 bytes */
-    return ~crc32_copy_small(crc, NULL, (uint8_t*)final, len-i, 72, 0);
+    /* The tail reads whole words up to the end of the stream, past the last block's stores */
+    memset(bitbuffer + (i/8 - base) + 300, 0, (len - i - 300*8 + 7) & ~(size_t)7);
+    buf += base * sizeof(uint64_t);
+    return chorba_buffered_tail(buf, i - base * sizeof(uint64_t), len - base * sizeof(uint64_t), bitbuffer, SIZE_MAX);
 }
+#    endif
 
 /* Implement Chorba algorithm from https://arxiv.org/abs/2412.16398 */
 Z_INTERNAL uint32_t crc32_chorba_small_nondestructive(uint32_t crc, const uint8_t *buf, size_t len) {
     /* The calling function ensured that this is aligned correctly */
     const uint64_t* input = (const uint64_t*)buf;
-    uint64_t final[9] = {0};
     uint64_t next1 = ~crc;
-    crc = 0;
     uint64_t next2 = 0;
     uint64_t next3 = 0;
     uint64_t next4 = 0;
@@ -443,218 +677,10 @@ Z_INTERNAL uint32_t crc32_chorba_small_nondestructive(uint32_t crc, const uint8_
 
     /* This is weird, doing for vs while drops 10% off the exec time */
     for (; (i + 256 + 40 + 32 + 32) < len; i += 32) {
-        uint64_t in1;
-        uint64_t in2;
-        uint64_t in3;
-        uint64_t in4;
-        uint64_t a1, a2, a3, a4;
-        uint64_t b1, b2, b3, b4;
-        uint64_t c1, c2, c3, c4;
-        uint64_t d1, d2, d3, d4;
-
-
-        uint64_t chorba1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1;
-        uint64_t chorba2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2;
-        uint64_t chorba3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3;
-        uint64_t chorba4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4;
-        uint64_t chorba5 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 4]) ^ next5;
-        uint64_t chorba6 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 5]);
-        uint64_t chorba7 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 6]) ^ chorba1;
-        uint64_t chorba8 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 7]) ^ chorba2;
-
-        i += 8 * 8;
-
-        /* 0-3 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ chorba3;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ chorba4 ^ chorba1;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ a1 ^ chorba5 ^ chorba2 ^ chorba1;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ a2 ^ b1 ^ chorba6 ^ chorba3 ^ chorba2;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        /* chorba5 already consumed next5, clear it so ACCUM_ROUND
-           does not xor the stale value into next1 */
-        next5 = 0;
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 4-7 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba7 ^ chorba4 ^ chorba3;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba8 ^ chorba5 ^ chorba4;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba6 ^ chorba5;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba7 ^ chorba6;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 8-11 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba8 ^ chorba7 ^ chorba1;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba8 ^ chorba2;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba3;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba4;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 12-15 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba5 ^ chorba1;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba6 ^ chorba2 ^ chorba1;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba7 ^ chorba3 ^ chorba2 ^ chorba1;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba4 ^ chorba3 ^ chorba2;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 16-19 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba5 ^ chorba4 ^ chorba3 ^ chorba1;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba6 ^ chorba5 ^ chorba4 ^ chorba1 ^ chorba2;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba7 ^ chorba6 ^ chorba5 ^ chorba2 ^ chorba3;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba7 ^ chorba6 ^ chorba3 ^ chorba4 ^ chorba1;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 20-23 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba8 ^ chorba7 ^ chorba4 ^ chorba5 ^ chorba2 ^ chorba1;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba8 ^ chorba5 ^ chorba6 ^ chorba3 ^ chorba2;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba7 ^ chorba6 ^ chorba4 ^ chorba3 ^ chorba1;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba7 ^ chorba5 ^ chorba4 ^ chorba2 ^ chorba1;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 24-27 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba8 ^ chorba6 ^ chorba5 ^ chorba3 ^ chorba2 ^ chorba1;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba7 ^ chorba6 ^ chorba4 ^ chorba3 ^ chorba2;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba8 ^ chorba7 ^ chorba5 ^ chorba4 ^ chorba3;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba8 ^ chorba6 ^ chorba5 ^ chorba4;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-
-        i += 32;
-
-        /* 28-31 */
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1 ^ chorba7 ^ chorba6 ^ chorba5;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2 ^ chorba8 ^ chorba7 ^ chorba6;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1 ^ chorba8 ^ chorba7;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1 ^ chorba8;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
+        CHORBA_SMALL_ROUNDS(NONE);
     }
 
-    for (; (i + 40 + 32) < len; i += 32) {
-        uint64_t in1;
-        uint64_t in2;
-        uint64_t in3;
-        uint64_t in4;
-        uint64_t a1, a2, a3, a4;
-        uint64_t b1, b2, b3, b4;
-        uint64_t c1, c2, c3, c4;
-        uint64_t d1, d2, d3, d4;
-
-
-        in1 = Z_U64_FROM_LE(input[i / sizeof(uint64_t)]) ^ next1;
-        in2 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 1]) ^ next2;
-
-        NEXT_ROUND(in1, a1, a2, a3, a4);
-
-        NEXT_ROUND(in2, b1, b2, b3, b4);
-
-        in3 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 2]) ^ next3 ^ a1;
-        in4 = Z_U64_FROM_LE(input[i / sizeof(uint64_t) + 3]) ^ next4 ^ a2 ^ b1;
-
-        NEXT_ROUND(in3, c1, c2, c3, c4);
-
-        NEXT_ROUND(in4, d1, d2, d3, d4);
-
-        ACCUM_ROUND(next1, next2, next3, next4, next5);
-    }
-
-    memcpy(final, input+(i / sizeof(uint64_t)), len-i);
-    final[0] ^= Z_U64_TO_LE(next1);
-    final[1] ^= Z_U64_TO_LE(next2);
-    final[2] ^= Z_U64_TO_LE(next3);
-    final[3] ^= Z_U64_TO_LE(next4);
-    final[4] ^= Z_U64_TO_LE(next5);
-
-    /* At most 72 bytes */
-    return ~crc32_copy_small(crc, NULL, (uint8_t*)final, len-i, 72, 0);
+    return chorba_small_tail(buf, i, len, NULL, 0, next1, next2, next3, next4, next5);
 }
 
 #else // CHORBA_W == 8
@@ -662,10 +688,7 @@ Z_INTERNAL uint32_t crc32_chorba_small_nondestructive(uint32_t crc, const uint8_
 Z_INTERNAL uint32_t crc32_chorba_small_nondestructive_32bit(uint32_t crc, const uint8_t *buf, size_t len) {
     /* The calling function ensured that this is aligned correctly */
     const uint32_t* input = (const uint32_t*)buf;
-    uint32_t final[20] = {0};
-
     uint32_t next1 = ~crc;
-    crc = 0;
     uint32_t next2 = 0;
     uint32_t next3 = 0;
     uint32_t next4 = 0;
@@ -716,83 +739,33 @@ Z_INTERNAL uint32_t crc32_chorba_small_nondestructive_32bit(uint32_t crc, const 
         in3 = Z_U32_FROM_LE(input[i/sizeof(uint32_t) + 2]) ^ next3;
         in4 = Z_U32_FROM_LE(input[i/sizeof(uint32_t) + 3]) ^ next4;
 
-        a1 = (in1 << 17);
-        a2 = (in1 >> 15) ^ (in1 << 23);
-        a3 = (in1 >> 9) ^ (in1 << 19);
-        a4 = (in1 >> 13);
-        a6 = (in1 << 12);
-        a7 = (in1 >> 20);
+        NEXT_ROUND_32(in1, a1, a2, a3, a4, a6, a7);
 
-        b1 = (in2 << 17);
-        b2 = (in2 >> 15) ^ (in2 << 23);
-        b3 = (in2 >> 9) ^ (in2 << 19);
-        b4 = (in2 >> 13);
-        b6 = (in2 << 12);
-        b7 = (in2 >> 20);
+        NEXT_ROUND_32(in2, b1, b2, b3, b4, b6, b7);
 
-        c1 = (in3 << 17);
-        c2 = (in3 >> 15) ^ (in3 << 23);
-        c3 = (in3 >> 9) ^ (in3 << 19);
-        c4 = (in3 >> 13);
-        c6 = (in3 << 12);
-        c7 = (in3 >> 20);
+        NEXT_ROUND_32(in3, c1, c2, c3, c4, c6, c7);
 
-        d1 = (in4 << 17);
-        d2 = (in4 >> 15) ^ (in4 << 23);
-        d3 = (in4 >> 9) ^ (in4 << 19);
-        d4 = (in4 >> 13);
-        d6 = (in4 << 12);
-        d7 = (in4 >> 20);
+        NEXT_ROUND_32(in4, d1, d2, d3, d4, d6, d7);
 
         in5 = Z_U32_FROM_LE(input[i/sizeof(uint32_t) + 4]) ^ next5 ^ a1;
         in6 = Z_U32_FROM_LE(input[i/sizeof(uint32_t) + 5]) ^ next6 ^ a2 ^ b1;
         in7 = Z_U32_FROM_LE(input[i/sizeof(uint32_t) + 6]) ^ next7 ^ a3 ^ b2 ^ c1;
         in8 = Z_U32_FROM_LE(input[i/sizeof(uint32_t) + 7]) ^ next8 ^ a4 ^ b3 ^ c2 ^ d1;
 
-        e1 = (in5 << 17);
-        e2 = (in5 >> 15) ^ (in5 << 23);
-        e3 = (in5 >> 9) ^ (in5 << 19);
-        e4 = (in5 >> 13);
-        e6 = (in5 << 12);
-        e7 = (in5 >> 20);
+        NEXT_ROUND_32(in5, e1, e2, e3, e4, e6, e7);
 
-        f1 = (in6 << 17);
-        f2 = (in6 >> 15) ^ (in6 << 23);
-        f3 = (in6 >> 9) ^ (in6 << 19);
-        f4 = (in6 >> 13);
-        f6 = (in6 << 12);
-        f7 = (in6 >> 20);
+        NEXT_ROUND_32(in6, f1, f2, f3, f4, f6, f7);
 
-        g1 = (in7 << 17);
-        g2 = (in7 >> 15) ^ (in7 << 23);
-        g3 = (in7 >> 9) ^ (in7 << 19);
-        g4 = (in7 >> 13);
-        g6 = (in7 << 12);
-        g7 = (in7 >> 20);
+        NEXT_ROUND_32(in7, g1, g2, g3, g4, g6, g7);
 
-        h1 = (in8 << 17);
-        h2 = (in8 >> 15) ^ (in8 << 23);
-        h3 = (in8 >> 9) ^ (in8 << 19);
-        h4 = (in8 >> 13);
-        h6 = (in8 << 12);
-        h7 = (in8 >> 20);
+        NEXT_ROUND_32(in8, h1, h2, h3, h4, h6, h7);
 
         in9 = Z_U32_FROM_LE(input[i/sizeof(uint32_t) + 8]) ^ next9 ^ b4 ^ c3 ^ d2 ^ e1;
         in10 = Z_U32_FROM_LE(input[i/sizeof(uint32_t) + 9]) ^ next10 ^ a6 ^ c4 ^ d3 ^ e2 ^ f1;
 
-        i1 = (in9 << 17);
-        i2 = (in9 >> 15) ^ (in9 << 23);
-        i3 = (in9 >> 9) ^ (in9 << 19);
-        i4 = (in9 >> 13);
-        i6 = (in9 << 12);
-        i7 = (in9 >> 20);
+        NEXT_ROUND_32(in9, i1, i2, i3, i4, i6, i7);
 
-        j1 = (in10 << 17);
-        j2 = (in10 >> 15) ^ (in10 << 23);
-        j3 = (in10 >> 9) ^ (in10 << 19);
-        j4 = (in10 >> 13);
-        j6 = (in10 << 12);
-        j7 = (in10 >> 20);
+        NEXT_ROUND_32(in10, j1, j2, j3, j4, j6, j7);
 
         out1 = a7 ^ b6 ^ d4 ^ e3 ^ f2 ^ g1;
         out2 = b7 ^ c6 ^ e4 ^ f3 ^ g2 ^ h1;
@@ -818,26 +791,13 @@ Z_INTERNAL uint32_t crc32_chorba_small_nondestructive_32bit(uint32_t crc, const 
 
     }
 
-    memcpy(final, input+(i/sizeof(uint32_t)), len-i);
-    final[0] ^= Z_U32_TO_LE(next1);
-    final[1] ^= Z_U32_TO_LE(next2);
-    final[2] ^= Z_U32_TO_LE(next3);
-    final[3] ^= Z_U32_TO_LE(next4);
-    final[4] ^= Z_U32_TO_LE(next5);
-    final[5] ^= Z_U32_TO_LE(next6);
-    final[6] ^= Z_U32_TO_LE(next7);
-    final[7] ^= Z_U32_TO_LE(next8);
-    final[8] ^= Z_U32_TO_LE(next9);
-    final[9] ^= Z_U32_TO_LE(next10);
-
-    /* At most 80 bytes */
-    return ~crc32_copy_small(crc, NULL, (uint8_t*)final, len-i, 80, 0);
+    return chorba_small_tail(buf, i, len, NULL, 0, next1, next2, next3, next4, next5, next6, next7, next8, next9, next10);
 }
 #endif // CHORBA_W == 8
 
 Z_INTERNAL uint32_t crc32_chorba(uint32_t crc, const uint8_t *buf, size_t len) {
     uintptr_t align_diff = ALIGN_DIFF(buf, 8);
-    /* At most 79 bytes on 64-bit builds and 87 on 32-bit ones */
+    /* At most 54 bytes on 64-bit builds and 50 on 32-bit ones, the tail folds anything longer */
     if (len <= align_diff + CHORBA_SMALL_THRESHOLD)
         return ~crc32_copy_small(~crc, NULL, buf, len, 7 + CHORBA_SMALL_THRESHOLD, 0);
 
@@ -850,8 +810,10 @@ Z_INTERNAL uint32_t crc32_chorba(uint32_t crc, const uint8_t *buf, size_t len) {
     if (len > CHORBA_LARGE_THRESHOLD)
         return crc32_chorba_118960_nondestructive(crc, buf, len);
 #if CHORBA_W == 8
-    if (len > CHORBA_MEDIUM_LOWER_THRESHOLD && len <= CHORBA_MEDIUM_UPPER_THRESHOLD)
-        return crc32_chorba_32768_nondestructive(crc, buf, len);
+#  ifdef CHORBA_USE_MEDIUM
+    if (len > CHORBA_MEDIUM_LOWER_THRESHOLD)
+        return crc32_chorba_medium_nondestructive(crc, buf, len);
+#  endif
     return crc32_chorba_small_nondestructive(crc, buf, len);
 #else
     return crc32_chorba_small_nondestructive_32bit(crc, buf, len);
