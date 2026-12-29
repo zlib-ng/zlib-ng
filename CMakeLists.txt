@@ -361,7 +361,7 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang" 
         endif()
     endif()
     if(CYGWIN OR MINGW OR MSYS)
-        if(BASEARCH_X86_FOUND AND (CMAKE_C_COMPILER_ID MATCHES "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_LESS 16) AND CMAKE_BUILD_TYPE MATCHES "Debug")
+        if(BASEARCH_X86_FOUND AND (CMAKE_C_COMPILER_ID MATCHES "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_LESS 17) AND CMAKE_BUILD_TYPE MATCHES "Debug")
             check_c_compiler_flag("-Wa,-muse-unaligned-vector-move" HAVE_UNALIGNED_VECTOR_MOVE)
             if(HAVE_UNALIGNED_VECTOR_MOVE)
                 add_compile_options(-Wa,-muse-unaligned-vector-move)
