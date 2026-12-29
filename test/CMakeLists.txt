@@ -169,6 +169,7 @@ if(WITH_GTEST)
             test_inflate_gh_1600.cc
             test_inflate_invalid_code.cc
             test_inflate_mark.cc
+            test_inflate_output_end.cc
             test_inflate_overlap.cc
             test_inflate_window_padding.cc
             test_raw.cc
