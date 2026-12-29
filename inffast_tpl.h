@@ -52,13 +52,20 @@
 
 #if defined(WHOLE_TABLE) && !defined(USE_SAFE_MODE) && !defined(USE_WHOLE)
 /* inflate_fast_whole() is a function of its own, so its variables take no registers from inflate_fast() */
+#  ifdef USE_NARROW_COPY
+#    define NARROW 1
+#    define INFLATE_FAST_WHOLE inflate_fast_whole_narrow
+#  else
+#    define NARROW 0
+#    define INFLATE_FAST_WHOLE inflate_fast_whole
+#  endif
 #  define USE_WHOLE
 #  include "inffast_tpl.h"
 #  undef USE_WHOLE
 #  define CALL_WHOLE
 #endif
 
-#ifdef USE_WHOLE
+#if defined(USE_WHOLE) && !defined(WHOLE_INDEX)
 /* The index of the next whole entry. With BMI2 it takes one instruction when the bit count is in a register. */
 #if defined(__BMI2__) && defined(__x86_64__)
 #  define WHOLE_INDEX_SETUP() uint64_t wbits = WHOLE_BITS; Z_TOUCH(wbits)
@@ -103,6 +110,24 @@ static inline void wholecopy(uint8_t *out, const uint8_t *from, uint8_t *out2, u
     }
 }
 
+/* Copy a match of up to 32 bytes from at least its length back, for CPUs where unaligned chunks are slow.
+   Z_TOUCH() stops the compiler from joining two loads. */
+static inline void wholecopy_narrow(uint8_t *out, const uint8_t *from, size_t len) {
+    uint64_t c0 = zng_memread_8(from), c1 = zng_memread_8(from + 8);
+    Z_TOUCH(c0);
+    Z_TOUCH(c1);
+    zng_memwrite_8(out, c0);
+    zng_memwrite_8(out + 8, c1);
+    if (UNLIKELY(len > 16)) {
+        c0 = zng_memread_8(from + 16);
+        c1 = zng_memread_8(from + 24);
+        Z_TOUCH(c0);
+        Z_TOUCH(c1);
+        zng_memwrite_8(out + 16, c0);
+        zng_memwrite_8(out + 24, c1);
+    }
+}
+
 /* Where a whole entry may copy from: anywhere without a check, this call's output, or that and the window */
 #define WHOLE_ANY 0
 #define WHOLE_OUTPUT 1
@@ -112,10 +137,17 @@ static inline void wholecopy(uint8_t *out, const uint8_t *from, uint8_t *out2, u
    full decode or copies from elsewhere than where allows. */
 static Z_FORCEINLINE int whole_entry(const whole_code *w, size_t total, unsigned char **out,
                                      const unsigned char *beg, uint64_t *hold, bits_t *bits, int where,
-                                     uintptr_t oldest, uintptr_t shift) {
+                                     uintptr_t oldest, uintptr_t shift, int narrow) {
     /* Read every field before the copy, whose stores the compiler can't tell apart from the table */
     size_t count = w->count, adv = w->adv;
     intptr_t low = (int16_t)w->low;    /* sign-extended, so ~low is the mask */
+    if (narrow && count != 0) {        /* literals need no copy */
+        zng_memwrite_2(*out, (uint16_t)low);
+        *out += count;
+        *hold >>= total;
+        *bits -= (bits_t)total;
+        return 1;
+    }
     if (LIKELY((total & WHOLE_SPLIT_FLAG) == 0)) {
         /* Doesn't wrap, since inflate_fast() calls inflate_fast_whole() only when beg is above any distance */
         uintptr_t from = (uintptr_t)*out + (uintptr_t)(intptr_t)(int16_t)w->base - ((size_t)(*hold >> w->before) & ~(size_t)low);
@@ -125,7 +157,10 @@ static Z_FORCEINLINE int whole_entry(const whole_code *w, size_t total, unsigned
         if (LIKELY(fits)) {
             if (where == WHOLE_WINDOW)
                 from += from < (uintptr_t)beg ? shift : 0;
-            wholecopy(*out + count, (const uint8_t *)from, *out, (uint64_t)low);
+            if (narrow)
+                wholecopy_narrow(*out, (const uint8_t *)from, adv);
+            else
+                wholecopy(*out + count, (const uint8_t *)from, *out, (uint64_t)low);
             *out += adv;
             *hold >>= total;
             *bits -= (bits_t)total;
@@ -135,7 +170,10 @@ static Z_FORCEINLINE int whole_entry(const whole_code *w, size_t total, unsigned
     return 0;
 }
 
-static Z_NOINLINE void inflate_fast_whole(PREFIX3(stream) *strm, uint32_t start) {
+#endif
+
+#ifdef USE_WHOLE
+static Z_NOINLINE void INFLATE_FAST_WHOLE(PREFIX3(stream) *strm, uint32_t start) {
 #else
 void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #endif
@@ -228,7 +266,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     /* There is input and output for one more whole entry than inflate_fast() needs, and beg is above any distance */
     if (state->whole_on && strm->avail_in >= INFLATE_FAST_MIN_HAVE + WHOLE_MORE_HAVE &&
         strm->avail_out >= INFLATE_FAST_MIN_LEFT + WHOLE_LONGEST && (uintptr_t)beg > WHOLE_FARTHEST) {
-        inflate_fast_whole(strm, start);
+        INFLATE_FAST_WHOLE(strm, start);
         return;
     }
 #endif
@@ -290,11 +328,11 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                 size_t at = WHOLE_INDEX(hold); \
                 REFILL(); \
                 w = &wcode->entry[at]; \
-                if (UNLIKELY(!whole_entry(w, WHOLE_TOTAL(at), &out, beg, &hold, &bits, where, oldest, shift))) \
+                if (UNLIKELY(!whole_entry(w, WHOLE_TOTAL(at), &out, beg, &hold, &bits, where, oldest, shift, NARROW))) \
                     goto whole_done_##where; \
                 at = WHOLE_INDEX(hold); \
                 w = &wcode->entry[at]; \
-                if (UNLIKELY(!whole_entry(w, WHOLE_TOTAL(at), &out, beg, &hold, &bits, where, oldest, shift))) { \
+                if (UNLIKELY(!whole_entry(w, WHOLE_TOTAL(at), &out, beg, &hold, &bits, where, oldest, shift, NARROW))) { \
                     REFILL();       /* the full decode then always starts from a refill */ \
                     goto whole_done_##where; \
                 } \
@@ -562,6 +600,9 @@ leave:
  // Cleanup
 #ifndef USE_WHOLE
 #  undef INFLATE_FAST
+#  undef INFLATE_FAST_WHOLE
+#  undef NARROW
+#  undef USE_NARROW_COPY
 #  undef CALL_WHOLE
 #endif
 #undef COPY_SAFE
@@ -583,6 +624,5 @@ leave:
 #  undef HAVE_HALFCHUNKCOPY
 #  undef HAVE_HALF_CHUNK
 #  undef HAVE_MASKED_READWRITE
-#  undef USE_NARROW_COPY
 #  undef USE_SAFE_MODE
 #endif
