@@ -13,6 +13,7 @@
 #include <immintrin.h>
 #include "adler32_p.h"
 #include "adler32_avx2_p.h"
+#include "adler32_ssse3_p.h"
 #include "x86_intrins.h"
 
 extern uint32_t adler32_copy_sse42(uint32_t adler, uint8_t *dst, const uint8_t *src, size_t len);
@@ -23,7 +24,6 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
     adler1 = (adler >> 16) & 0xffff;
     adler0 = adler & 0xffff;
 
-rem_peel:
     if (len < 16) {
         return adler32_copy_tail(adler0, dst, src, len, adler1, 1, 15, COPY);
     } else if (len < 32) {
@@ -53,7 +53,8 @@ rem_peel:
         __m256i vs3 = _mm256_setzero_si256();
         vs2_0 = vs3;
 
-        size_t k = ALIGN_DOWN(MIN(len, NMAX), (size_t)32);
+        /* Leaves room for a tail of up to 31 bytes before the sums need reducing */
+        size_t k = ALIGN_DOWN(MIN(len, NMAX - 31), (size_t)32);
         len -= k;
         /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
          * previous call's checksum */
@@ -119,6 +120,19 @@ rem_peel:
         vs3 = _mm256_slli_epi32(vs3, 5);
         vs2 = _mm256_add_epi32(vs2, vs3);
 
+        if (len && len < 32) {
+            /* Reload the last 32 bytes and drop the ones already summed */
+            __m256i vbuf = _mm256_loadu_si256((__m256i*)(src + len - 32));
+            if (COPY)
+                _mm256_storeu_si256((__m256i*)(dst + len - 32), vbuf);
+            vbuf = _mm256_and_si256(vbuf, _mm256_loadu_si256((__m256i*)(tail_mask + len)));
+            vs2 = _mm256_add_epi32(vs2, _mm256_mul_epu32(vs1, _mm256_set1_epi32((int)len)));
+            vs2 = _mm256_add_epi32(vs2, _mm256_madd_epi16(_mm256_maddubs_epi16(vbuf, dot2v_0), dot3v));
+            vs1 = _mm256_add_epi32(vs1, _mm256_sad_epu8(vbuf, _mm256_setzero_si256()));
+            adler1 += (uint32_t)len * adler0;
+            len = 0;
+        }
+
         /* The compiler is generating the following sequence for this integer modulus
          * when done the scalar way, in GPRs:
 
@@ -159,10 +173,6 @@ rem_peel:
     }
 
     adler = adler0 | (adler1 << 16);
-
-    if (len) {
-        goto rem_peel;
-    }
 
     return adler;
 }
