@@ -117,7 +117,7 @@ TEST(deflate, set_dictionary_reset_matches_fresh_stream) {
         err = PREFIX(deflateSetDictionary)(&reset_stream, dictionary, sizeof(dictionary) - 1);
         EXPECT_EQ(err, Z_OK);
 
-        reset_stream.next_in = input;
+        reset_stream.next_in = (z_const uint8_t *)input;
         reset_stream.avail_in = sizeof(input) - 1;
         reset_stream.next_out = tmp;
         reset_stream.avail_out = sizeof(tmp);
@@ -126,7 +126,7 @@ TEST(deflate, set_dictionary_reset_matches_fresh_stream) {
         err = PREFIX(deflateReset)(&reset_stream);
         EXPECT_EQ(err, Z_OK);
 
-        reset_stream.next_in = payload;
+        reset_stream.next_in = (z_const uint8_t *)payload;
         reset_stream.avail_in = sizeof(payload);
         reset_stream.next_out = reset_out;
         reset_stream.avail_out = sizeof(reset_out);
@@ -138,7 +138,7 @@ TEST(deflate, set_dictionary_reset_matches_fresh_stream) {
         memset(&fresh_stream, 0, sizeof(fresh_stream));
         err = PREFIX(deflateInit)(&fresh_stream, level);
         ASSERT_EQ(err, Z_OK);
-        fresh_stream.next_in = payload;
+        fresh_stream.next_in = (z_const uint8_t *)payload;
         fresh_stream.avail_in = sizeof(payload);
         fresh_stream.next_out = fresh_out;
         fresh_stream.avail_out = sizeof(fresh_out);

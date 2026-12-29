@@ -147,35 +147,31 @@ static const config configuration_table[10] = {
  * Initialize the hash table. prev[] will be initialized on the fly.
  *
  * Unless head_unknown is set, every non-zero head entry points at a window
- * position whose bytes hash to that bucket. Insertions that hash padding
- * bytes past the end of the input, which later input may replace, set
- * head_unknown because those buckets cannot be found this way. So when the
- * window holds only a small message, hashing its
- * positions and zeroing those buckets clears the table without touching the
- * whole 128 KB head table. That memset otherwise dominates resetting a
- * stream between small messages. Scanning a superset of the inserted
- * positions is harmless: extra buckets are already zero.
+ * position whose bytes hash to that bucket under the Knuth hash.
+ * Insertions that hash padding bytes past the end of the input, which
+ * later input may replace, set head_unknown because those buckets cannot
+ * be found this way. So when the window holds only a small message,
+ * hashing its positions and zeroing those buckets clears the table
+ * without touching the whole 128 KB head table. That memset otherwise
+ * dominates resetting a stream between small messages. Scanning a
+ * superset of the inserted positions is harmless: extra buckets are
+ * already zero.
+ *
+ * Rolling-hash levels always memset; the scan is only used for the
+ * Knuth-hash levels.
  */
 #define CLEAR_HASH_SCAN_MAX 2048u
 
 static void clear_hash(deflate_state *s) {
     uint32_t end = s->strstart + s->lookahead;
 
-    if (!s->head_unknown && end <= CLEAR_HASH_SCAN_MAX) {
+    if (!s->head_unknown && s->level < MIN_ROLL_LEVEL && end <= CLEAR_HASH_SCAN_MAX) {
         unsigned char *window = s->window;
-        if (s->level >= MIN_ROLL_LEVEL) {
-            for (uint32_t i = 0; i < end; i++) {
-                uint32_t h = update_hash_roll(window[i], window[i + 1]);
-                UPDATE_HASH_ROLL(h, window[i + 2]);
-                s->head[h] = 0;
-            }
-        } else {
-            for (uint32_t i = 0; i < end; i++) {
-                uint32_t h;
-                uint32_t val = Z_U32_FROM_LE(zng_memread_4(window + i));
-                UPDATE_HASH_KNUTH(h, val);
-                s->head[h] = 0;
-            }
+        for (uint32_t i = 0; i < end; i++) {
+            uint32_t h;
+            uint32_t val = Z_U32_FROM_LE(zng_memread_4(window + i));
+            UPDATE_HASH_KNUTH(h, val);
+            s->head[h] = 0;
         }
     } else {
         memset((unsigned char *)s->head, 0, HASH_SIZE * sizeof(*s->head));
@@ -592,7 +588,12 @@ int32_t Z_EXPORT PREFIX(deflateResetKeep)(PREFIX3(stream) *strm) {
 
     zng_tr_init(s);
 
-    /* Keep the window and the hash, but drop what was left unfinished */
+    /* Keep the window and the hash, but drop what was left unfinished.
+     * Positions in the dropped lookahead may already be inserted in the
+     * hash table, and hashing the window up to strstart would not reach
+     * their buckets, so the next hash clear must zero the whole table. */
+    if (s->lookahead)
+        s->head_unknown = 1;
     s->block_start = (int)s->strstart;
     s->lookahead = 0;
     s->prev_length = 0;
