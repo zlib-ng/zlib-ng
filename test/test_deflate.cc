@@ -342,3 +342,22 @@ TEST(deflate, reset_after_switch_to_rolling_hash) {
         EXPECT_EQ(state->head[i], 0) << "bucket " << i;
     EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
 }
+
+/* Stored mode does not pad the window, so clearing the hash table must not
+ * read bytes past the data that were never written. MemorySanitizer and
+ * Valgrind report a failure of this test. */
+TEST(deflate, stored_full_flush_clears_without_uninitialized_reads) {
+    static const uint8_t input[] = "a";
+    uint8_t out[256];
+    PREFIX3(stream) strm = {};
+
+    ASSERT_EQ(PREFIX(deflateInit)(&strm, 0), Z_OK);
+    strm.next_out = out;
+    strm.avail_out = sizeof(out);
+    EXPECT_EQ(PREFIX(deflate)(&strm, Z_FULL_FLUSH), Z_OK);
+    strm.next_in = (z_const uint8_t *)input;
+    strm.avail_in = sizeof(input) - 1;
+    EXPECT_EQ(PREFIX(deflate)(&strm, Z_FULL_FLUSH), Z_OK);
+    EXPECT_EQ(PREFIX(deflate)(&strm, Z_FINISH), Z_STREAM_END);
+    EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
+}

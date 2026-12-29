@@ -167,7 +167,10 @@ static void clear_hash(deflate_state *s) {
 
     if (!s->head_unknown && s->level < MIN_ROLL_LEVEL && end <= CLEAR_HASH_SCAN_MAX) {
         unsigned char *window = s->window;
-        for (uint32_t i = 0; i < end; i++) {
+        /* Stop at the last position hashed entirely from data. Insertions that
+         * read further set head_unknown, and the bytes after the data may be
+         * uninitialized in stored mode. */
+        for (uint32_t i = 0; i + WANT_MIN_MATCH <= end; i++) {
             uint32_t h;
             uint32_t val = Z_U32_FROM_LE(zng_memread_4(window + i));
             UPDATE_HASH_KNUTH(h, val);
