@@ -94,3 +94,60 @@ TEST(deflate, set_dictionary_raw_mid_block) {
         PREFIX(deflateEnd)(&strm);
     }
 }
+
+/* Resetting after a dictionary must produce the same output as a fresh
+ * stream. Dictionary tail hashes can be computed with padding bytes that
+ * later input replaces; those buckets must not survive the reset. */
+TEST(deflate, set_dictionary_reset_matches_fresh_stream) {
+    static const uint8_t dictionary[] = "ABCD";
+    static const uint8_t input[] = "E";
+    static const uint8_t payload[] = {
+        'x', 'B', 'C', 'D', 'D', 'y', 'D', 'B', 'C', 'A', 'B', 'A', 0, 'C', 'D', 'y',
+        'E', 'x', 'x', 'B', 'A', 'C', 'B', 'C', 'D', 0, 'C', 'x', 'C', 'E', 'y', 'D'
+    };
+    uint8_t reset_out[128], fresh_out[128], tmp[128];
+    int level, err;
+
+    for (level = 6; level <= 7; level++) {
+        PREFIX3(stream) reset_stream, fresh_stream;
+
+        memset(&reset_stream, 0, sizeof(reset_stream));
+        err = PREFIX(deflateInit)(&reset_stream, level);
+        ASSERT_EQ(err, Z_OK);
+        err = PREFIX(deflateSetDictionary)(&reset_stream, dictionary, sizeof(dictionary) - 1);
+        EXPECT_EQ(err, Z_OK);
+
+        reset_stream.next_in = input;
+        reset_stream.avail_in = sizeof(input) - 1;
+        reset_stream.next_out = tmp;
+        reset_stream.avail_out = sizeof(tmp);
+        err = PREFIX(deflate)(&reset_stream, Z_NO_FLUSH);
+        EXPECT_EQ(err, Z_OK);
+        err = PREFIX(deflateReset)(&reset_stream);
+        EXPECT_EQ(err, Z_OK);
+
+        reset_stream.next_in = payload;
+        reset_stream.avail_in = sizeof(payload);
+        reset_stream.next_out = reset_out;
+        reset_stream.avail_out = sizeof(reset_out);
+        err = PREFIX(deflate)(&reset_stream, Z_FINISH);
+        EXPECT_EQ(err, Z_STREAM_END);
+        err = PREFIX(deflateEnd)(&reset_stream);
+        EXPECT_EQ(err, Z_OK);
+
+        memset(&fresh_stream, 0, sizeof(fresh_stream));
+        err = PREFIX(deflateInit)(&fresh_stream, level);
+        ASSERT_EQ(err, Z_OK);
+        fresh_stream.next_in = payload;
+        fresh_stream.avail_in = sizeof(payload);
+        fresh_stream.next_out = fresh_out;
+        fresh_stream.avail_out = sizeof(fresh_out);
+        err = PREFIX(deflate)(&fresh_stream, Z_FINISH);
+        EXPECT_EQ(err, Z_STREAM_END);
+        err = PREFIX(deflateEnd)(&fresh_stream);
+        EXPECT_EQ(err, Z_OK);
+
+        EXPECT_EQ(reset_stream.total_out, fresh_stream.total_out) << "level " << level;
+        EXPECT_EQ(memcmp(reset_out, fresh_out, (size_t)fresh_stream.total_out), 0) << "level " << level;
+    }
+}

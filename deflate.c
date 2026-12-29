@@ -526,6 +526,10 @@ int32_t Z_EXPORT PREFIX(deflateSetDictionary)(PREFIX3(stream) *strm, const uint8
     strm->next_in = (z_const unsigned char *)next;
     strm->avail_in = avail;
     s->wrap = wrap;
+    /* Dictionary tail hashes may have been computed with padding bytes that
+     * later input replaces, so those buckets are not reachable by hashing the
+     * current window. Force the next clear to zero the whole table. */
+    s->head_unknown = 1;
     return Z_OK;
 }
 
