@@ -16,6 +16,7 @@
 
 #define POLY 0xedb88320         /* p(x) reflected, with x^32 implied */
 #define BRAID_W 8 /* Need a 64-bit integer type in order to generate crc32 tables. */
+#define EOR3_TBL_BLOCKS 32
 typedef uint64_t z_word_t;
 
 static uint32_t crc_table[256];
@@ -26,6 +27,7 @@ static uint32_t x2n_table[32];
 
 static void make_crc_table(void);
 static void print_crc_table(void);
+static void print_eor3_table(void);
 
 static void braid(uint32_t ltl[][256], z_word_t big[][256], int n, int w);
 
@@ -231,12 +233,48 @@ static void print_crc_table(void) {
     printf("#endif /* CRC32_BRAID_TBL_H_ */\n");
 }
 
+/*
+  Return the value that moves a CRC past n zero bytes when multiplied in with a
+  carry-less multiply and a crc32 instruction. That is x^(8*n) mod p(x), less the
+  x^33 that the reflected product and the instruction add.
+ */
+static uint32_t lane_shift(int n) {
+    return x2nmodp((z_off64_t)n * 8 - 33, 0);
+}
+
+/* Print the shifts that combine the scalar lanes of the ARMv8 PMULL+EOR3 CRC-32. */
+static void print_eor3_table(void) {
+    int blk, klen;
+
+    printf("#ifndef CRC32_PMULL_EOR3_TBL_H_\n");
+    printf("#define CRC32_PMULL_EOR3_TBL_H_\n\n");
+    printf("/* crc32_pmull_eor3_tbl.h -- lane shifts for the ARMv8 PMULL+EOR3 CRC calculation\n");
+    printf(" * Generated automatically by makecrct.c\n */\n\n");
+
+    /* each block has 16 bytes per lane, then 144 bytes for the vectors */
+    printf("#define EOR3_TBL_BLOCKS %d\n\n", EOR3_TBL_BLOCKS);
+    printf("static const uint32_t eor3_block_shift[EOR3_TBL_BLOCKS][3] = {\n");
+    for (blk = 1; blk <= EOR3_TBL_BLOCKS; blk++)
+        printf("%s{0x%08" PRIx32 ", 0x%08" PRIx32 ", 0x%08" PRIx32 "}%s", blk % 2 ? "    " : " ",
+                lane_shift(blk * 176), lane_shift(blk * 160), lane_shift(blk * 144),
+                blk == EOR3_TBL_BLOCKS ? "\n" : (blk % 2 ? "," : ",\n"));
+    printf("};\n\n");
+
+    /* the tail has 24 to 56 bytes per lane, then 8 bytes */
+    printf("static const uint32_t eor3_tail_shift[][2] = {\n");
+    for (klen = 24; klen <= 56; klen += 8)
+        printf("    {0x%08" PRIx32 ", 0x%08" PRIx32 "}%s\n",
+                lane_shift(klen * 2 + 8), lane_shift(klen + 8), klen < 56 ? "," : "");
+    printf("};\n\n");
+    printf("#endif /* CRC32_PMULL_EOR3_TBL_H_ */\n");
+}
+
 // The output of this application can be piped out to recreate crc32 tables
 int main(int argc, char *argv[]) {
-    Z_UNUSED(argc);
-    Z_UNUSED(argv);
-
     make_crc_table();
-    print_crc_table();
+    if (argc > 1 && strcmp(argv[1], "eor3") == 0)
+        print_eor3_table();
+    else
+        print_crc_table();
     return 0;
 }
