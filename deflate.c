@@ -145,10 +145,42 @@ static const config configuration_table[10] = {
 
 /* ===========================================================================
  * Initialize the hash table. prev[] will be initialized on the fly.
+ *
+ * Every non-zero head entry points at a window position whose bytes hash to
+ * that bucket, so when the window holds only a small message, hashing its
+ * positions and zeroing those buckets clears the table without touching the
+ * whole 128 KB head table. That memset otherwise dominates resetting a
+ * stream between small messages. Scanning a superset of the inserted
+ * positions is harmless: extra buckets are already zero.
  */
-#define CLEAR_HASH(s) do { \
-    memset((unsigned char *)s->head, 0, HASH_SIZE * sizeof(*s->head)); \
-  } while (0)
+#define CLEAR_HASH_SCAN_MAX 2048u
+
+static void clear_hash(deflate_state *s) {
+    uint32_t end = s->strstart + s->lookahead;
+
+    if (!s->head_unknown && end <= CLEAR_HASH_SCAN_MAX) {
+        unsigned char *window = s->window;
+        if (s->level >= MIN_ROLL_LEVEL) {
+            for (uint32_t i = 0; i < end; i++) {
+                uint32_t h = update_hash_roll(window[i], window[i + 1]);
+                UPDATE_HASH_ROLL(h, window[i + 2]);
+                s->head[h] = 0;
+            }
+        } else {
+            for (uint32_t i = 0; i < end; i++) {
+                uint32_t h;
+                uint32_t val = Z_U32_FROM_LE(zng_memread_4(window + i));
+                UPDATE_HASH_KNUTH(h, val);
+                s->head[h] = 0;
+            }
+        }
+    } else {
+        memset((unsigned char *)s->head, 0, HASH_SIZE * sizeof(*s->head));
+    }
+    s->head_unknown = 0;
+}
+
+#define CLEAR_HASH(s) clear_hash(s)
 
 /* Configurations that never read the hash table. When deflateParams() switches
  * to a configuration that does read it, it rebuilds the table from the window.
@@ -389,6 +421,7 @@ int32_t ZNG_CONDEXPORT PREFIX(deflateInit2)(PREFIX3(stream) *strm, int32_t level
 
     s->level = level;
     s->strategy = strategy;
+    s->head_unknown = 1; /* head table not cleared yet */
     s->block_open = 0;
     s->reproducible = 0;
 
@@ -678,6 +711,9 @@ int32_t Z_EXPORT PREFIX(deflateParams)(PREFIX3(stream) *strm, int32_t level, int
         s->ins_h = 0;
         s->insert = MIN(s->strstart, s->w_size);
     }
+
+    if (hashless)
+        s->head_unknown = 1; /* window may move on without hash maintenance */
 
     if (s->level != level)
         lm_set_level(s, level);

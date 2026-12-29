@@ -223,6 +223,12 @@ struct ALIGNED_(64) internal_state {
 
     Pos *head; /* Heads of the hash chains or 0. */
 
+    unsigned int head_unknown;
+    /* The head table may hold entries that are not reachable by hashing the
+     * window positions, because it was never cleared or a hashless
+     * configuration ran since the last clear. Clearing must then zero the
+     * whole table instead of only the buckets the window hashes to. */
+
     uint32_t ins_h; /* hash index of string to be inserted */
 
     unsigned int match_length;       /* length of best match */
