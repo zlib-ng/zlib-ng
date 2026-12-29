@@ -36,10 +36,15 @@ void inflate_fast_safe_power8(PREFIX3(stream) *strm, uint32_t start);
 #ifndef POWER8_VSX_NATIVE
 #  define CHUNKSET_FALLBACK
 #endif
-#ifndef POWER8_VSX_CRC32_NATIVE
+#if !defined(POWER8_VSX_CRC32_NATIVE) || defined(PPC_VMX)
 #  define CRC32_BRAID_FALLBACK
 #  ifndef WITHOUT_CHORBA
 #    define CRC32_CHORBA_FALLBACK
+#    ifdef PPC_VMX
+#      define CRC32_CHORBA_VMX_FALLBACK
+uint32_t crc32_chorba_vmx(uint32_t crc, const uint8_t *buf, size_t len);
+uint32_t crc32_copy_chorba_vmx(uint32_t crc, uint8_t *dst, const uint8_t *src, size_t len);
+#    endif
 #  endif
 #endif
 
@@ -57,6 +62,10 @@ uint32_t longest_match_slow_roll_power9(deflate_state *const s, uint32_t cur_mat
 #ifdef DISABLE_RUNTIME_CPU_DETECTION
 // Power - VMX
 #  ifdef PPC_VMX_NATIVE
+#    ifdef CRC32_CHORBA_VMX_FALLBACK
+#      define native_crc32 crc32_chorba_vmx
+#      define native_crc32_copy crc32_copy_chorba_vmx
+#    endif
 #    undef native_adler32
 #    define native_adler32 adler32_vmx
 #    undef native_adler32_copy

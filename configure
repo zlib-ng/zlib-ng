@@ -1633,6 +1633,26 @@ EOF
             HAVE_VMX=0
             echo "Check whether VMX instructions are available ... No." | tee -a configure.log
         fi
+        if test $HAVE_VMX -eq 1 -a $HAVE_ALTIVEC_INTRIN -eq 1; then
+            cat > $test.c << EOF
+#include <altivec.h>
+int main(int argc, char **argv) {
+    vector unsigned int data[2] = {0}, value;
+    int offset = (argc & 1) * 16;
+    (void)argv;
+    __asm__("lvx %0,%1,%2" : "=v"(value)
+            : "b"(data), "r"(offset), "v"(data[0]), "v"(data[1]),
+              "m"(*(const unsigned char (*)[offset + 16])data));
+    return (int)value[0];
+}
+EOF
+            if try $CC -c $CFLAGS $vmxflag $test.c; then
+                vmxflag="$vmxflag -DHAVE_VMX_INLINE_ASM"
+                echo "Checking for VMX inline assembly ... Yes." | tee -a configure.log
+            else
+                echo "Checking for VMX inline assembly ... No." | tee -a configure.log
+            fi
+        fi
 }
 
 check_power8_intrinsics() {
@@ -2305,8 +2325,8 @@ EOF
                 CFLAGS="${CFLAGS} -DPPC_VMX"
                 SFLAGS="${SFLAGS} -DPPC_VMX"
 
-                ARCH_STATIC_OBJS="${ARCH_STATIC_OBJS} adler32_vmx.o slide_hash_vmx.o"
-                ARCH_SHARED_OBJS="${ARCH_SHARED_OBJS} adler32_vmx.lo slide_hash_vmx.lo"
+                ARCH_STATIC_OBJS="${ARCH_STATIC_OBJS} adler32_vmx.o crc32_chorba_vmx.o slide_hash_vmx.o"
+                ARCH_SHARED_OBJS="${ARCH_SHARED_OBJS} adler32_vmx.lo crc32_chorba_vmx.lo slide_hash_vmx.lo"
             fi
             if test $HAVE_POWER8_INTRIN -eq 1; then
                 CFLAGS="${CFLAGS} -DPOWER8_VSX -DPOWER_FEATURES"

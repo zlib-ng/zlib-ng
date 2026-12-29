@@ -143,6 +143,9 @@ BENCHMARK_CRC32_COPY(braid, crc32_braid, crc32_copy_braid, 1);
 #ifdef CRC32_CHORBA_FALLBACK
 BENCHMARK_CRC32_COPY(chorba, crc32_chorba, crc32_copy_chorba, 1)
 #endif
+#if defined(CRC32_CHORBA_VMX_FALLBACK) && !defined(DISABLE_RUNTIME_CPU_DETECTION)
+BENCHMARK_CRC32_COPY(chorba_vmx, crc32_chorba_vmx, crc32_copy_chorba_vmx, test_cpu_features.power.has_altivec)
+#endif
 
 #ifdef DISABLE_RUNTIME_CPU_DETECTION
     // Native
