@@ -28,6 +28,39 @@ static const uint16_t ALIGNED_(64) taps[64] = {
     8, 7, 6, 5, 4, 3, 2, 1 };
 
 #ifdef USE_DOTPROD
+/* Shorter buffers use unaligned loads, which cost less than scalar sums up to an aligned offset */
+#  define ADLER32_ALIGN_MIN 1024
+#  define ADLER32_LD1Q(p) vld1q_u8(p)
+#  define ADLER32_LD1Q_X4(p) vld1q_u8_x4(p)
+
+/* Loaded at offset n, keeps the last n bytes of a vector */
+static const uint8_t ALIGNED_(32) tail_mask[32] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255 };
+
+/* Adds the last n bytes of d to the sums, any bytes before them must be zero */
+Z_FORCEINLINE static Z_TARGET_DOTPROD void adler32_dotprod_step(uint32x4_t *adacc, uint32x4_t *s2acc, uint8x16_t d,
+                                                                size_t n) {
+    *s2acc = vmlaq_n_u32(*s2acc, *adacc, (uint32_t)n);
+    *adacc = vdotq_u32(*adacc, d, vdupq_n_u8(1));
+    *s2acc = vdotq_u32(*s2acc, d, vld1q_u8(taps + 48));
+}
+
+/* Adds the n < 16 bytes at src to the sums, at least 16 - n bytes must come before them */
+Z_FORCEINLINE static Z_TARGET_DOTPROD void adler32_dotprod_tail(uint32x4_t *adacc, uint32x4_t *s2acc, uint8_t *dst,
+                                                                const uint8_t *src, size_t n, const int COPY) {
+    uint8x16_t d = vld1q_u8(src + n - 16);
+    if (COPY)
+        vst1q_u8(dst + n - 16, d);
+    adler32_dotprod_step(adacc, s2acc, vandq_u8(d, vld1q_u8(tail_mask + n)), n);
+}
+#else
+#  define ADLER32_ALIGN_MIN 16
+#  define ADLER32_LD1Q(p) vld1q_u8_ex(p, 128)
+#  define ADLER32_LD1Q_X4(p) vld1q_u8_x4_ex(p, 256)
+#endif
+
+#ifdef USE_DOTPROD
 Z_FORCEINLINE static Z_TARGET_DOTPROD uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, const uint8_t *src, size_t len, const int COPY) {
 #else
 Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, const uint8_t *src, size_t len, const int COPY) {
@@ -52,6 +85,31 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
     pair[0] = adler;
     pair[1] = sum2;
 
+#ifdef USE_DOTPROD
+    /* Too short to gain from the setup of the main loop */
+    if (len < 48) {
+        uint32x4_t adacc = vdupq_n_u32(0);
+        uint32x4_t s2acc = vdupq_n_u32(0);
+
+        pair[1] += (uint32_t)len * pair[0];
+        for (; len >= 16; len -= 16) {
+            uint8x16_t d0 = vld1q_u8(src);
+            if (COPY) {
+                vst1q_u8(dst, d0);
+                dst += 16;
+            }
+            adler32_dotprod_step(&adacc, &s2acc, d0, 16);
+            src += 16;
+        }
+        if (len)
+            adler32_dotprod_tail(&adacc, &s2acc, dst, src, len, COPY);
+
+        pair[0] = (pair[0] + vaddvq_u32(adacc)) % BASE;
+        pair[1] = (pair[1] + vaddvq_u32(s2acc)) % BASE;
+        return pair[0] | (pair[1] << 16);
+    }
+#endif
+
     /* If memory is not SIMD aligned, do scalar sums to an aligned
      * offset, provided that doing so doesn't completely eliminate
      * SIMD operation. Aligned loads are still faster on ARM, even
@@ -65,7 +123,7 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
      * alignment, but it's unclear which other SIPs will benefit from it.
      * In the copying variant we use fallback to 4x loads and 4x stores,
      * as ld1x4 seems to block ILP when stores are in the mix */
-    size_t align_diff = MIN(ALIGN_DIFF(src, 32), len);
+    size_t align_diff = len >= ADLER32_ALIGN_MIN ? MIN(ALIGN_DIFF(src, 32), len) : 0;
     size_t n = NMAX_ALIGNED32;
     if (align_diff) {
         adler32_copy_align(&pair[0], dst, src, align_diff, &pair[1], 31, COPY);
@@ -133,10 +191,10 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
             /* In the copying variant we use 4x loads and 4x stores,
              * as ld1x4 seems to block ILP when stores are in the mix */
             if (COPY) {
-                d0 = vld1q_u8_ex(src, 128);
-                d1 = vld1q_u8_ex(src + 16, 128);
-                d2 = vld1q_u8_ex(src + 32, 128);
-                d3 = vld1q_u8_ex(src + 48, 128);
+                d0 = ADLER32_LD1Q(src);
+                d1 = ADLER32_LD1Q(src + 16);
+                d2 = ADLER32_LD1Q(src + 32);
+                d3 = ADLER32_LD1Q(src + 48);
 
                 vst1q_u8(dst, d0);
                 vst1q_u8(dst + 16, d1);
@@ -144,7 +202,7 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
                 vst1q_u8(dst + 48, d3);
                 dst += 64;
             } else {
-                uint8x16x4_t d0_d3 = vld1q_u8_x4_ex(src, 256);
+                uint8x16x4_t d0_d3 = ADLER32_LD1Q_X4(src);
                 d0 = d0_d3.val[0];
                 d1 = d0_d3.val[1];
                 d2 = d0_d3.val[2];
@@ -217,7 +275,7 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
         if (rem) {
             uint32x4_t s3acc_0 = vdupq_n_u32(0);
             while (rem--) {
-                uint8x16_t d0 = vld1q_u8_ex(src, 128);
+                uint8x16_t d0 = ADLER32_LD1Q(src);
                 if (COPY) {
                     vst1q_u8(dst, d0);
                     dst += 16;
@@ -244,6 +302,13 @@ Z_FORCEINLINE static uint32_t adler32_copy_impl(uint32_t adler, uint8_t *dst, co
         }
 
 #ifdef USE_DOTPROD
+        size_t tail = len & 15;
+        if (n == len && tail) {
+            adler32_dotprod_tail(&adacc, &s2acc, dst, src, tail, COPY);
+            pair[1] += (uint32_t)tail * pair[0];
+            len -= tail;
+        }
+
         /* Dotprod computes weighted sums inline, so final reduction is simple */
         s2acc = vaddq_u32(s2acc, s3acc);
         pair[0] += vaddvq_u32(adacc);
