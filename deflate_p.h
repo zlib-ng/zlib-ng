@@ -86,6 +86,21 @@ static inline int zng_tr_tally_lit(deflate_state *s, unsigned char c) {
     return (s->sym_next == s->sym_end);
 }
 
+/* Tally up to len literals and return how many fit in the symbol buffer. */
+static inline unsigned int zng_tr_tally_lits(deflate_state *s, const unsigned char *lits, unsigned int len) {
+    unsigned int count = MIN(len, (s->sym_end - s->sym_next) / 3);
+    unsigned char *sym = s->sym_buf + s->sym_next;
+
+    for (unsigned int i = 0; i < count; i++) {
+        unsigned char c = lits[i];
+        put_symbol(&sym[i * 3], 0, c);
+        s->dyn_ltree[c].Freq++;
+        Tracevv((stderr, "%c", c));
+    }
+    s->sym_next += count * 3;
+    return count;
+}
+
 static inline int zng_tr_tally_dist(deflate_state* s, uint32_t dist, uint32_t len) {
     /* dist: distance of matched string */
     /* len: match length-STD_MIN_MATCH */
