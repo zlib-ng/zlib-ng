@@ -7,6 +7,9 @@
 #include "zutil_p.h"
 #include <stdarg.h>
 #include "gzguts.h"
+#ifndef _WIN32
+#  include <sys/uio.h>
+#endif
 
 /* Local functions */
 static int gz_write_init(gz_state *);
@@ -202,7 +205,7 @@ static size_t gz_write(gz_state *state, void const *buf, size_t len) {
         return 0;
 
     /* for small len, copy to input buffer, otherwise compress directly */
-    if (len < GZ_DIRECT_THRESHOLD && len < state->size) {
+    if (len < state->size) {
         /* copy to input buffer, compress when full */
         for (;;) {
             unsigned have, copy;
@@ -225,6 +228,43 @@ static size_t gz_write(gz_state *state, void const *buf, size_t len) {
                 return state->again ? put - len : 0;
         }
     } else {
+#ifndef _WIN32
+        /* when writing transparently, send what is left in the input buffer
+           and the start of the user buffer with a single system call */
+        while (state->direct && state->strm.avail_in) {
+            struct iovec iov[2];
+            unsigned pending = state->strm.avail_in;
+            ssize_t got;
+
+            iov[0].iov_base = (void *)state->strm.next_in;
+            iov[0].iov_len = pending;
+            iov[1].iov_base = (void *)buf;
+            /* keep the total within a 32-bit ssize_t */
+            iov[1].iov_len = MIN(len, (size_t)((1U << 30) - 1));
+
+            errno = 0;
+            state->again = 0;
+            got = writev(state->fd, iov, 2);
+            if (got < 0) {
+                if (BLOCKED(errno))
+                    state->again = 1;
+                PREFIX(gz_error)(state, Z_ERRNO, zstrerror());
+                return state->again ? put - len : 0;
+            }
+            if ((size_t)got < pending) {
+                state->strm.next_in += got;
+                state->strm.avail_in -= (unsigned)got;
+            } else {
+                size_t used = (size_t)got - pending;
+
+                state->strm.avail_in = 0;
+                state->x.pos += used;
+                buf = (const char *)buf + used;
+                len -= used;
+            }
+        }
+#endif
+
         /* consume whatever's left in the input buffer */
         if (state->strm.avail_in && gz_comp(state, Z_NO_FLUSH) == -1)
             return 0;

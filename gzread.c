@@ -387,7 +387,8 @@ static size_t gz_read(gz_state *state, void *buf, size_t len) {
         /* need output data -- for small len or new stream load up our output
            buffer, so that gzgetc() can be fast */
         else if (state->how == LOOK ||
-                 (n < GZ_DIRECT_THRESHOLD && n < (state->size << 1))) {
+                 (n < (state->size << 1) &&
+                  (state->how == COPY || n < GZ_DIRECT_THRESHOLD))) {
             /* get more output, looking for header if required */
             if (gz_fetch(state) == -1 && state->x.have == 0)
                 /* if state->x.have != 0, error will be caught after copy */

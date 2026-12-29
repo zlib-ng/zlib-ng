@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
-#if !defined(_WIN32)
+#if !defined(_WIN32) && (!defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__))
 #  include <chrono>
 #  include <future>
 #  include <unistd.h>
@@ -161,7 +161,7 @@ TEST(gzip, setparams_small_output_buffer) {
 #endif
 }
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && (!defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__))
 /* A request larger than the configured buffer is read directly into the
  * user buffer, so gzread returns once the requested bytes have arrived
  * instead of waiting to fill the internal buffer from a blocking pipe
@@ -200,3 +200,27 @@ TEST(gzip, read_small_buffer_pipe) {
     EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
 }
 #endif
+
+/* Bytes still buffered must precede a large transparent write. */
+TEST(gzip, transparent_buffered_then_large) {
+    const char *path = "test_gzio_writev.bin";
+    std::vector<uint8_t> input(16 + 300000);
+    for (size_t i = 0; i < input.size(); i++)
+        input[i] = (uint8_t)(i % 251);
+
+    gzFile file = PREFIX(gzopen)(path, "wbT");
+    ASSERT_TRUE(file != NULL);
+    EXPECT_EQ(PREFIX(gzwrite)(file, input.data(), 16), 16);
+    EXPECT_EQ(PREFIX(gzwrite)(file, input.data() + 16, 300000), 300000);
+    EXPECT_EQ(PREFIX(gztell)(file), (z_off_t)input.size());
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+
+    std::vector<uint8_t> output(input.size() + 1);
+    file = PREFIX(gzopen)(path, "rb");
+    ASSERT_TRUE(file != NULL);
+    EXPECT_EQ(PREFIX(gzread)(file, output.data(), (unsigned)output.size()), (int)input.size());
+    output.resize(input.size());
+    EXPECT_EQ(output, input);
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+    remove(path);
+}
