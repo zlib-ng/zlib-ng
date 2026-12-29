@@ -43,6 +43,9 @@ static inline void storechunk(uint8_t *out, chunk_t *chunk) {
 
 #include "chunkset_tpl.h"
 
+/* Core 2 copies unaligned chunks slowly, and most matches fit in one */
+#define USE_NARROW_COPY
+
 #define INFLATE_FAST     inflate_fast_sse2
 
 #include "inffast_tpl.h"
