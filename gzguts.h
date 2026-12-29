@@ -104,6 +104,10 @@
 #  define GZBUFSIZE 131072
 #endif
 
+/* requests at least this large bypass the internal buffer and are
+   processed directly in the user buffer, regardless of GZBUFSIZE */
+#define GZ_DIRECT_THRESHOLD 65536
+
 /* upper limit on the requested buffer size; the allocation is three times this,
    so the cap keeps that total well inside an unsigned and far above any size
    that is useful in practice */
