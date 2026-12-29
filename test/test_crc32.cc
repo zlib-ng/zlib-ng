@@ -55,6 +55,15 @@ public:
     void hash(crc32_func crc32) {
         EXPECT_EQ(crc32(0, buffer, buffer_size), 0x0026D5FB);
     }
+
+    /* Compare each length in one call against the same bytes in small pieces */
+    void hash_lengths(crc32_func crc32) {
+        uint32_t crc = 0;
+        for (size_t len = 56; len <= 16384; len += 56) {
+            crc = crc32(crc, buffer + len - 56, 56);
+            EXPECT_EQ(crc32(0, buffer, len), crc) << "length " << len;
+        }
+    }
 };
 
 uint8_t *crc32_large_buf::buffer = nullptr;
@@ -77,6 +86,7 @@ INSTANTIATE_TEST_SUITE_P(crc32, crc32_variant, testing::ValuesIn(hash_tests));
             return; \
         } \
         hash(func); \
+        hash_lengths(func); \
     }
 
 #ifdef CRC32_BRAID_FALLBACK
