@@ -3,11 +3,14 @@
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
+#include <vector>
+
 #include <gtest/gtest.h>
 
 extern "C" {
 #  include "zbuild.h"
 #  include "arch_functions.h"
+#  include "adler32_p.h"
 #  include "test_cpu_features.h"
 #  include "hash_test_strings_p.h"
 }
@@ -30,6 +33,32 @@ public:
 
 INSTANTIATE_TEST_SUITE_P(adler32_copy, adler32_copy_variant, testing::ValuesIn(hash_tests));
 
+/* Bytewise reference that reduces after every byte */
+static uint32_t adler32_ref(uint32_t adler, const uint8_t *buf, size_t len) {
+    uint32_t sum2 = (adler >> 16) & 0xffff;
+    adler &= 0xffff;
+    while (len--) {
+        adler = (adler + *buf++) % 65521U;
+        sum2 = (sum2 + adler) % 65521U;
+    }
+    return adler | (sum2 << 16);
+}
+
+/* Lengths around one and two NMAX blocks, with the data and starting sums that grow the sums fastest */
+static void adler32_copy_blocks(adler32_copy_func copyfunc) {
+    std::vector<uint8_t> src(2 * NMAX + 32 + 32, 0xff);
+    std::vector<uint8_t> dst(2 * NMAX + 32);
+    for (size_t base = NMAX; base <= 2 * NMAX; base += NMAX) {
+        for (size_t len = base - 64; len <= base + 32; len++) {
+            uint32_t expect = adler32_ref(0xfff0fff0, src.data(), len);
+            for (size_t offset = 0; offset < 32; offset++) {
+                EXPECT_EQ(copyfunc(0xfff0fff0, dst.data(), src.data() + offset, len), expect)
+                    << "offset " << offset << " len " << len;
+            }
+        }
+    }
+}
+
 #define TEST_ADLER32_COPY(name, copyfunc, support_flag) \
     TEST_P(adler32_copy_variant, name) { \
         if (!(support_flag)) { \
@@ -38,6 +67,14 @@ INSTANTIATE_TEST_SUITE_P(adler32_copy, adler32_copy_variant, testing::ValuesIn(h
             return; \
         } \
         adler32_copy_test(copyfunc, GetParam()); \
+    } \
+    TEST(adler32_copy_blocks, name) { \
+        if (!(support_flag)) { \
+            GTEST_SKIP(); \
+            Z_UNREACHABLE(); \
+            return; \
+        } \
+        adler32_copy_blocks(copyfunc); \
     }
 
 // Base test

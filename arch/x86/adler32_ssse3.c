@@ -14,6 +14,12 @@
 
 #include <immintrin.h>
 
+/* Shuffles the first n bytes of a vector to its end and zeros the rest, loaded at head_shift + n */
+static const uint8_t ALIGNED_(32) head_shift[32] = {
+    128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128,
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+};
+
 Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len) {
     /* split Adler-32 into component sums */
     uint32_t sum2 = (adler >> 16) & 0xffff;
@@ -40,6 +46,7 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
      * load. This is a pretty simple test, just test if len < 32 */
     size_t n = NMAX;
     size_t k = 0;
+    size_t head = ALIGN_DIFF(buf, 16);
 
     if (len < 32) {
         /* Let's eat the cost of this one unaligned load so that
@@ -57,25 +64,25 @@ Z_INTERNAL uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len
         goto unaligned_jmp;
     }
 
-    {
-        size_t align_diff = MIN(ALIGN_DIFF(buf, 16), len);
-        if (align_diff) {
-            adler32_copy_align(&adler, NULL, buf, align_diff, &sum2, 15, 0);
-
-            buf += align_diff;
-            len -= align_diff;
-            n -= align_diff;
-        }
-    }
-
     while (len >= 16) {
         vs1 = _mm_setzero_si128();
         vs2 = _mm_setzero_si128();
         vs3 = _mm_setzero_si128();
         vs2_0 = _mm_setzero_si128();
+        if (head) {
+            vbuf = _mm_shuffle_epi8(_mm_loadu_si128((__m128i*)buf), _mm_loadu_si128((__m128i*)(head_shift + head)));
+            vs1 = _mm_sad_epu8(vbuf, _mm_setzero_si128());
+            vs2 = _mm_madd_epi16(_mm_maddubs_epi16(vbuf, dot2v_0), dot3v);
+            sum2 += (uint32_t)head * adler;
+            buf += head;
+            len -= head;
+            n -= head;
+            head = 0;
+        }
         vs1_0 = vs1;
 
-        k = ALIGN_DOWN(MIN(len, n), (size_t)16);
+        /* Leaves room for a tail of up to 15 bytes before the sums need reducing */
+        k = ALIGN_DOWN(MIN(len, n - 15), (size_t)16);
         len -= k;
         /* The sums start at zero and the incoming s1 enters s2 here, so the vector work does not wait on the
          * previous call's checksum */
@@ -133,6 +140,12 @@ unaligned_jmp:
         vs3 = _mm_slli_epi32(vs3, 4);
         vs2 = _mm_add_epi32(vs2, vs3);
 
+        if (len && len < 16) {
+            adler32_tail_ssse3(&vs1, &vs2, _mm_loadu_si128((__m128i*)(buf + len - 16)), len, dot2v_0);
+            sum2 += (uint32_t)len * adler;
+            len = 0;
+        }
+
         /* We don't actually need to do a full horizontal sum, since psadbw is actually doing
          * a partial reduction sum implicitly and only summing to integers in vector positions
          * 0 and 2. This saves us some contention on the shuffle port(s) */
@@ -141,8 +154,7 @@ unaligned_jmp:
         n = NMAX;
     }
 
-    /* Process tail (len < 16).  */
-    return adler32_copy_tail(adler, NULL, buf, len, sum2, len != 0, 15, 0);
+    return adler | (sum2 << 16);
 }
 
 /* SSSE3 unaligned stores have a huge penalty, so we use memcpy. */
