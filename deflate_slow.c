@@ -110,6 +110,13 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
                  * hash chains. Insert only the tail, which spans at least one
                  * period so every phase of the pattern keeps a recent entry.
                  */
+                /* A capped batch inserts the string at max_insert, whose
+                 * Knuth hash reads one byte past the end of the input.
+                 * Later input may replace that padding byte, so the next
+                 * hash clear must zero the whole table. The rolling hash
+                 * only reads bytes inside the input. */
+                if (level < MIN_ROLL_LEVEL && insert_cnt == max_insert - s->strstart)
+                    s->head_unknown = 1;
                 uint32_t match_dist = s->strstart - 1 - s->prev_match;
                 /* A tail of 64 strings keeps matches that begin near the end of the pattern. */
                 uint32_t tail_cnt = MAX(match_dist + 2, 64);

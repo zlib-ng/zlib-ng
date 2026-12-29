@@ -146,8 +146,11 @@ static const config configuration_table[10] = {
 /* ===========================================================================
  * Initialize the hash table. prev[] will be initialized on the fly.
  *
- * Every non-zero head entry points at a window position whose bytes hash to
- * that bucket, so when the window holds only a small message, hashing its
+ * Unless head_unknown is set, every non-zero head entry points at a window
+ * position whose bytes hash to that bucket. Insertions that hash padding
+ * bytes past the end of the input, which later input may replace, set
+ * head_unknown because those buckets cannot be found this way. So when the
+ * window holds only a small message, hashing its
  * positions and zeroing those buckets clears the table without touching the
  * whole 128 KB head table. That memset otherwise dominates resetting a
  * stream between small messages. Scanning a superset of the inserted
@@ -1368,6 +1371,14 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
                 count -= 1;
             }
             if (count > 0) {
+                /* The last inserted string can extend past the end of the
+                 * input when only a byte or two of lookahead is available,
+                 * hashing padding bytes that later input may replace.
+                 * Those buckets cannot be found by hashing the window, so
+                 * the next hash clear must zero the whole table. */
+                uint32_t hash_len = (level >= MIN_ROLL_LEVEL) ? STD_MIN_MATCH : WANT_MIN_MATCH;
+                if (str + count - 1 + hash_len > s->strstart + s->lookahead)
+                    s->head_unknown = 1;
                 insert_batch(s, window, str, count);
                 s->insert -= count;
             }

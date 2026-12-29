@@ -17,6 +17,10 @@
 #include "test_data_p.h"
 #include "test_shared.h"
 
+extern "C" {
+#  include "deflate.h"
+}
+
 #define MAX_SIZE (1024 * 1024)
 
 class deflate_variant : public testing::TestWithParam<std::tuple<size_t, int, int, int>> {
@@ -234,4 +238,55 @@ TEST(deflate_rle, run_boundaries) {
             EXPECT_EQ(memcmp(input, decoded, size), 0);
         }
     }
+}
+
+/* Insertions at the end of the input can hash padding bytes past the last
+ * input byte. Later input may replace those bytes, so such insertions must
+ * mark the hash table unknown, forcing the next clear to zero every bucket
+ * instead of only the buckets found by hashing the window. */
+TEST(deflate, past_end_hash_marks_head_unknown) {
+    static const uint8_t input[] = "abcdabcdabcdabcdabcdabcdabcdab";
+    static const uint8_t extra[] = "E";
+    uint8_t out[256];
+
+    /* deflate_fast short tail (level 2) and deflate_slow capped batch
+     * insert (levels 7 and 8) hash past the end of this input. */
+    for (int level : {2, 7, 8}) {
+        PREFIX3(stream) strm = {};
+        ASSERT_EQ(PREFIX(deflateInit)(&strm, level), Z_OK);
+        strm.next_in = input;
+        strm.avail_in = sizeof(input) - 1;
+        strm.next_out = out;
+        strm.avail_out = sizeof(out);
+        EXPECT_EQ(PREFIX(deflate)(&strm, Z_SYNC_FLUSH), Z_OK);
+        deflate_state *state = (deflate_state *)strm.state;
+        EXPECT_EQ(state->head_unknown, 1u) << "level " << level;
+        EXPECT_EQ(PREFIX(deflateReset)(&strm), Z_OK);
+        EXPECT_EQ(state->head_unknown, 0u) << "level " << level;
+        for (uint32_t i = 0; i < HASH_SIZE; i++)
+            EXPECT_EQ(state->head[i], 0) << "level " << level << " bucket " << i;
+        EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
+    }
+
+    /* fill_window batch insert with a single byte of lookahead hashes
+     * padding at level 6, where the sync flush itself does not. */
+    PREFIX3(stream) strm = {};
+    ASSERT_EQ(PREFIX(deflateInit)(&strm, 6), Z_OK);
+    strm.next_in = input;
+    strm.avail_in = sizeof(input) - 1;
+    strm.next_out = out;
+    strm.avail_out = sizeof(out);
+    EXPECT_EQ(PREFIX(deflate)(&strm, Z_SYNC_FLUSH), Z_OK);
+    deflate_state *state = (deflate_state *)strm.state;
+    EXPECT_EQ(state->head_unknown, 0u);
+    strm.next_in = extra;
+    strm.avail_in = sizeof(extra) - 1;
+    strm.next_out = out;
+    strm.avail_out = sizeof(out);
+    EXPECT_EQ(PREFIX(deflate)(&strm, Z_NO_FLUSH), Z_OK);
+    EXPECT_EQ(state->head_unknown, 1u);
+    EXPECT_EQ(PREFIX(deflateReset)(&strm), Z_OK);
+    for (uint32_t i = 0; i < HASH_SIZE; i++)
+        EXPECT_EQ(state->head[i], 0) << "bucket " << i;
+    EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
 }
