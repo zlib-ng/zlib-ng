@@ -421,6 +421,8 @@ int32_t ZNG_CONDEXPORT PREFIX(deflateInit2)(PREFIX3(stream) *strm, int32_t level
     s->level = level;
     s->strategy = strategy;
     s->head_unknown = 1; /* head table not cleared yet */
+    s->strstart = 0;
+    s->lookahead = 0; /* read by the first deflateReset() */
     s->block_open = 0;
     s->reproducible = 0;
 

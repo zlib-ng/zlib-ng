@@ -311,36 +311,33 @@ TEST(deflate, reset_mid_stream) {
     strm.avail_out = sizeof(out);
     EXPECT_EQ(PREFIX(deflate)(&strm, Z_NO_FLUSH), Z_OK);
     deflate_state *state = (deflate_state *)strm.state;
-    ASSERT_GT(state->lookahead, 0u);
+    EXPECT_GT(state->lookahead, 0u);
     EXPECT_EQ(PREFIX(deflateReset)(&strm), Z_OK);
     for (uint32_t i = 0; i < HASH_SIZE; i++)
         EXPECT_EQ(state->head[i], 0) << "bucket " << i;
     EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
 }
 
-/* Switching to the rolling hash and then resetting must not leave hash
- * entries behind either. */
+/* Switching to the rolling hash with buffered input can insert entries into
+ * buckets that re-hashing the window does not visit. The stream is finished
+ * first, so only the MIN_ROLL_LEVEL check forces the full clear. */
 TEST(deflate, reset_after_switch_to_rolling_hash) {
-    uint8_t input[300];
-    uint8_t out[2048];
-    for (size_t i = 0; i < sizeof(input); i++)
-        input[i] = (uint8_t)('a' + (i / 13) % 26);
-
+    static const uint8_t input[] = "bbbabbaaaa";
+    uint8_t out[256];
     PREFIX3(stream) strm = {};
-    ASSERT_EQ(PREFIX(deflateInit2)(&strm, 6, Z_DEFLATED, MAX_WBITS, 8, Z_FILTERED), Z_OK);
+
+    ASSERT_EQ(PREFIX(deflateInit2)(&strm, 7, Z_DEFLATED, MAX_WBITS, 8, Z_FILTERED), Z_OK);
     strm.next_in = (z_const uint8_t *)input;
-    strm.avail_in = sizeof(input);
-    strm.next_out = out;
-    strm.avail_out = sizeof(out);
-    EXPECT_EQ(PREFIX(deflate)(&strm, Z_SYNC_FLUSH), Z_OK);
-    EXPECT_EQ(PREFIX(deflateParams)(&strm, 9, Z_FILTERED), Z_OK);
-    strm.next_in = (z_const uint8_t *)input;
-    strm.avail_in = sizeof(input);
+    strm.avail_in = sizeof(input) - 1;
     strm.next_out = out;
     strm.avail_out = sizeof(out);
     EXPECT_EQ(PREFIX(deflate)(&strm, Z_NO_FLUSH), Z_OK);
-    EXPECT_EQ(PREFIX(deflateReset)(&strm), Z_OK);
+    EXPECT_EQ(PREFIX(deflateParams)(&strm, 9, Z_FILTERED), Z_OK);
+    EXPECT_EQ(PREFIX(deflate)(&strm, Z_FINISH), Z_STREAM_END);
     deflate_state *state = (deflate_state *)strm.state;
+    EXPECT_EQ(state->lookahead, 0u);
+    EXPECT_EQ(state->head_unknown, 0u);
+    EXPECT_EQ(PREFIX(deflateReset)(&strm), Z_OK);
     for (uint32_t i = 0; i < HASH_SIZE; i++)
         EXPECT_EQ(state->head[i], 0) << "bucket " << i;
     EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
