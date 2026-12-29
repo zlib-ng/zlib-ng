@@ -202,7 +202,7 @@ static size_t gz_write(gz_state *state, void const *buf, size_t len) {
         return 0;
 
     /* for small len, copy to input buffer, otherwise compress directly */
-    if (len < GZ_DIRECT_THRESHOLD) {
+    if (len < GZ_DIRECT_THRESHOLD && len < state->size) {
         /* copy to input buffer, compress when full */
         for (;;) {
             unsigned have, copy;

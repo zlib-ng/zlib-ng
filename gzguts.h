@@ -105,7 +105,10 @@
 #endif
 
 /* requests at least this large bypass the internal buffer and are
-   processed directly in the user buffer, regardless of GZBUFSIZE */
+   processed directly in the user buffer -- a smaller configured buffer
+   lowers the threshold further, to the output buffer size when reading
+   and to the buffer size when writing, so that a request larger than
+   the buffer is never forced through it */
 #define GZ_DIRECT_THRESHOLD 65536
 
 /* upper limit on the requested buffer size; the allocation is three times this,

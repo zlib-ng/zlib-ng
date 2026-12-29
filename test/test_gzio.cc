@@ -12,6 +12,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
+#if !defined(_WIN32)
+#  include <chrono>
+#  include <future>
+#  include <unistd.h>
+#endif
 
 #include <gtest/gtest.h>
 
@@ -155,3 +160,43 @@ TEST(gzip, setparams_small_output_buffer) {
     EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
 #endif
 }
+
+#if !defined(_WIN32)
+/* A request larger than the configured buffer is read directly into the
+ * user buffer, so gzread returns once the requested bytes have arrived
+ * instead of waiting to fill the internal buffer from a blocking pipe
+ * whose writer is still open. */
+TEST(gzip, read_small_buffer_pipe) {
+    int fds[2];
+    ASSERT_EQ(pipe(fds), 0);
+
+    std::vector<uint8_t> input(1001);
+    std::vector<uint8_t> output(input.size());
+    for (size_t i = 0; i < input.size(); i++)
+        input[i] = (uint8_t)('a' + (i % 26));
+
+    size_t sent = 0;
+    while (sent < input.size()) {
+        ssize_t written = write(fds[1], input.data() + sent, input.size() - sent);
+        ASSERT_GT(written, 0);
+        sent += (size_t)written;
+    }
+
+    gzFile file = PREFIX(gzdopen)(fds[0], "rb");
+    ASSERT_TRUE(file != NULL);
+    EXPECT_EQ(PREFIX(gzbuffer)(file, 8), 0);
+
+    std::future<int> result = std::async(std::launch::async, [&]() {
+        return PREFIX(gzread)(file, output.data(), (unsigned)output.size());
+    });
+    bool ready = result.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+    EXPECT_TRUE(ready) << "gzread waited for bytes beyond the requested length";
+
+    /* Closing the writer unblocks the read if it regressed, and provides
+     * EOF for the close below. */
+    close(fds[1]);
+    EXPECT_EQ(result.get(), (int)input.size());
+    EXPECT_EQ(output, input);
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+}
+#endif
