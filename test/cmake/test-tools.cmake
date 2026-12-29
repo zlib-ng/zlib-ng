@@ -61,6 +61,15 @@ add_test(NAME makecrct
     -DIGNORE_LINE_ENDINGS=ON
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run-and-compare.cmake)
 
+set(TEST_COMMAND ${MAKECRCT_COMMAND} "eor3")
+add_test(NAME makecrct-eor3
+    COMMAND ${CMAKE_COMMAND}
+    "-DCOMMAND=${TEST_COMMAND}"
+    -DOUTPUT=${PROJECT_BINARY_DIR}/Testing/Temporary/crc32_pmull_eor3_tbl._h
+    -DCOMPARE=${PROJECT_SOURCE_DIR}/arch/arm/crc32_pmull_eor3_tbl.h
+    -DIGNORE_LINE_ENDINGS=ON
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run-and-compare.cmake)
+
 # Test generated inflate tables match tables in source directory
 add_test(NAME makefixed
     COMMAND ${CMAKE_COMMAND}

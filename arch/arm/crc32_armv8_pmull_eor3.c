@@ -14,6 +14,7 @@
 #include "acle_intrins.h"
 #include "neon_intrins.h"
 #include "crc32_armv8_p.h"
+#include "crc32_pmull_eor3_tbl.h"
 
 /* Carryless multiply low 64 bits: a[0] * b[0] */
 static Z_TARGET_PMULL_EOR3 inline uint64x2_t clmul_lo(uint64x2_t a, uint64x2_t b) {
@@ -42,30 +43,9 @@ static Z_TARGET_PMULL_EOR3 inline uint64x2_t clmul_scalar(uint32_t a, uint32_t b
 #endif
 }
 
-/* Compute x^n mod P (CRC-32 polynomial) in log(n) time, where P = 0x104c11db7 */
-static Z_TARGET_CRC uint32_t xnmodp(uint64_t n) {
-  uint64_t stack = ~(uint64_t)1;
-  uint32_t acc, low;
-  for (; n > 191; n = (n >> 1) - 16) {
-    stack = (stack << 1) + (n & 1);
-  }
-  stack = ~stack;
-  acc = ((uint32_t)0x80000000) >> (n & 31);
-  for (n >>= 5; n; --n) {
-    acc = __crc32w(acc, 0);
-  }
-  while ((low = stack & 1), stack >>= 1) {
-    poly8x8_t x = vreinterpret_p8_u64(vmov_n_u64(acc));
-    uint64_t y = vgetq_lane_u64(vreinterpretq_u64_p16(vmull_p8(x, x)), 0);
-    acc = __crc32d(0, y << low);
-  }
-  return acc;
-}
-
-/* Shift CRC forward by nbytes: equivalent to appending nbytes of zeros to the data stream */
-static Z_TARGET_PMULL_EOR3 inline uint64x2_t crc_shift(uint32_t crc, size_t nbytes) {
-  Assert(nbytes >= 5, "crc_shift requires nbytes >= 5");
-  return clmul_scalar(crc, xnmodp(nbytes * 8 - 33));
+/* Double the distance that a shift from the tables moves a CRC */
+static Z_TARGET_PMULL_EOR3 inline uint32_t double_shift(uint32_t shift) {
+    return __crc32d(0, vgetq_lane_u64(clmul_scalar(shift, shift), 0));
 }
 
 Z_FORCEINLINE static Z_TARGET_PMULL_EOR3 uint32_t crc32_copy_impl(uint32_t crc, uint8_t *dst, const uint8_t *src,
@@ -85,8 +65,23 @@ Z_FORCEINLINE static Z_TARGET_PMULL_EOR3 uint32_t crc32_copy_impl(uint32_t crc, 
         crc0 = crc32_hw_align(crc0, &dst, &src, &len, align_diff, COPY);
 
     /* 3-way scalar CRC + 9-way PMULL folding (192 bytes/iter) */
-    if (len >= 192) {
+    while (len >= 192) {
         size_t blk = len / 192;                   /* Number of 192-byte blocks */
+        unsigned int doubles = 0;
+
+        /* Round down to a table row times a power of two, the next pass takes the rest */
+        for (; blk > EOR3_TBL_BLOCKS; blk >>= 1)
+            doubles++;
+        uint32_t shift0 = eor3_block_shift[blk - 1][0];
+        uint32_t shift1 = eor3_block_shift[blk - 1][1];
+        uint32_t shift2 = eor3_block_shift[blk - 1][2];
+        blk <<= doubles;
+        for (; doubles > 0; doubles--) {
+            shift0 = double_shift(shift0);
+            shift1 = double_shift(shift1);
+            shift2 = double_shift(shift2);
+        }
+
         size_t klen = blk * 16;                   /* Scalar stride per CRC lane */
         const uint8_t *end = src + len;
         const uint8_t *src0 = src;
@@ -271,9 +266,9 @@ Z_FORCEINLINE static Z_TARGET_PMULL_EOR3 uint32_t crc32_copy_impl(uint32_t crc, 
         }
 
         /* Shift and combine 3 scalar CRCs */
-        vc0 = crc_shift(crc0, klen * 2 + blk * 144);
-        vc1 = crc_shift(crc1, klen + blk * 144);
-        vc2 = crc_shift(crc2, blk * 144);
+        vc0 = clmul_scalar(crc0, shift0);
+        vc1 = clmul_scalar(crc1, shift1);
+        vc2 = clmul_scalar(crc2, shift2);
         vc = vgetq_lane_u64(veor3q_u64(vc0, vc1, vc2), 0);
 
         /* Final reduction: 128-bit vector + scalar CRCs -> 32-bit */
@@ -327,8 +322,8 @@ Z_FORCEINLINE static Z_TARGET_PMULL_EOR3 uint32_t crc32_copy_impl(uint32_t crc, 
         } while (len >= 32);
 
         /* Combine the 3 CRCs */
-        vc0 = crc_shift(crc0, klen * 2 + 8);
-        vc1 = crc_shift(crc1, klen + 8);
+        vc0 = clmul_scalar(crc0, eor3_tail_shift[klen / 8 - 3][0]);
+        vc1 = clmul_scalar(crc1, eor3_tail_shift[klen / 8 - 3][1]);
         vc = vgetq_lane_u64(veorq_u64(vc0, vc1), 0);
 
         /* Process final 8 bytes with combined CRC */
