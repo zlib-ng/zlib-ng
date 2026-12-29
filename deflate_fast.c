@@ -21,6 +21,9 @@
 Z_INTERNAL block_state deflate_fast(deflate_state *s, int flush) {
     unsigned char *window = s->window;
     uint32_t max_inserts = MAX(2, s->max_insert_count); // spread insert requires min 2
+    /* The match path uses the state instead, since locals there spill to the stack on x86-64 */
+    uint32_t strstart = s->strstart;
+    uint32_t lookahead = s->lookahead;
     int bflush = 0;       /* set if current block must be flushed */
     uint32_t match_len = 0;
 
@@ -32,22 +35,24 @@ Z_INTERNAL block_state deflate_fast(deflate_state *s, int flush) {
          * for the next match, plus WANT_MIN_MATCH bytes to insert the
          * string following the next match.
          */
-        if (UNLIKELY(s->lookahead < MIN_LOOKAHEAD)) {
+        if (UNLIKELY(lookahead < MIN_LOOKAHEAD)) {
             PREFIX(fill_window)(s);
-            if (UNLIKELY(s->lookahead < MIN_LOOKAHEAD && flush == Z_NO_FLUSH)) {
+            strstart = s->strstart;
+            lookahead = s->lookahead;
+            if (UNLIKELY(lookahead < MIN_LOOKAHEAD && flush == Z_NO_FLUSH)) {
                 return need_more;
             }
-            if (UNLIKELY(s->lookahead == 0))
+            if (UNLIKELY(lookahead == 0))
                 break; /* flush the current block */
         }
 
         /* Insert the string window[strstart .. strstart+2] in the
          * dictionary, and set hash_head to the head of the hash chain:
          */
-        if (LIKELY(s->lookahead >= WANT_MIN_MATCH)) {
-            uint32_t str_val = Z_U32_FROM_LE(zng_memread_4(window + s->strstart));
-            uint32_t hash_head = insert_knuth_val(s, s->strstart, str_val);
-            int64_t dist = (int64_t)s->strstart - hash_head;
+        if (LIKELY(lookahead >= WANT_MIN_MATCH)) {
+            uint32_t str_val = Z_U32_FROM_LE(zng_memread_4(window + strstart));
+            uint32_t hash_head = insert_knuth_val(s, strstart, str_val);
+            int64_t dist = (int64_t)strstart - hash_head;
             lc = (uint8_t)str_val;
 
             /* Find the longest match.
@@ -60,9 +65,11 @@ Z_INTERNAL block_state deflate_fast(deflate_state *s, int flush) {
                  */
                 match_len = FUNCTABLE_CALL(longest_match)(s, (uint32_t)hash_head);
                 /* longest_match() sets match_start */
+                strstart = s->strstart;
+                lookahead = s->lookahead;
             }
         } else {
-            lc = window[s->strstart];
+            lc = window[strstart];
         }
 
         if (match_len >= WANT_MIN_MATCH) {
@@ -115,15 +122,21 @@ Z_INTERNAL block_state deflate_fast(deflate_state *s, int flush) {
                 }
             }
             match_len = 0;
-
+            strstart = s->strstart;
+            lookahead = s->lookahead;
         } else {
             /* No match, output a literal byte */
             bflush = zng_tr_tally_lit(s, lc);
-            s->lookahead--;
-            s->strstart++;
+            lookahead--;
+            strstart++;
+            s->lookahead = lookahead;
+            s->strstart = strstart;
         }
-        if (UNLIKELY(bflush))
+        if (UNLIKELY(bflush)) {
             FLUSH_BLOCK(s, window, 0);
+            strstart = s->strstart;
+            lookahead = s->lookahead;
+        }
     }
     s->insert = s->strstart < (STD_MIN_MATCH - 1) ? s->strstart : (STD_MIN_MATCH - 1);
 
