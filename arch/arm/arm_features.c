@@ -32,13 +32,7 @@ static int arm_has_crc32(void) {
 #if defined(__ARM_FEATURE_CRC32)
     /* Compile-time check */
     has_crc32 = 1;
-#elif defined(__linux__) && defined(HAVE_SYS_AUXV_H)
-#  ifdef HWCAP_CRC32
-    has_crc32 = (getauxval(AT_HWCAP) & HWCAP_CRC32) != 0;
-#  elif defined(HWCAP2_CRC32)
-    has_crc32 = (getauxval(AT_HWCAP2) & HWCAP2_CRC32) != 0;
-#  endif
-#elif (defined(__FreeBSD__) || defined(__OpenBSD__)) && defined(HAVE_SYS_AUXV_H)
+#elif defined(ARM_AUXV_HAS_CRC32) && (defined(__FreeBSD__) || defined(__OpenBSD__)) && defined(HAVE_SYS_AUXV_H)
 #  ifdef HWCAP_CRC32
     unsigned long hwcap = 0;
     if (elf_aux_info(AT_HWCAP, &hwcap, sizeof(hwcap)) != 0)
@@ -49,6 +43,12 @@ static int arm_has_crc32(void) {
     if (elf_aux_info(AT_HWCAP2, &hwcap2, sizeof(hwcap2)) != 0)
         hwcap2 = 0;
     has_crc32 = (hwcap2 & HWCAP2_CRC32) != 0;
+#  endif
+#elif defined(ARM_AUXV_HAS_CRC32) && defined(__linux__) && defined(HAVE_SYS_AUXV_H)
+#  ifdef HWCAP_CRC32
+    has_crc32 = (getauxval(AT_HWCAP) & HWCAP_CRC32) != 0;
+#  elif defined(HWCAP2_CRC32)
+    has_crc32 = (getauxval(AT_HWCAP2) & HWCAP2_CRC32) != 0;
 #  endif
 #elif defined(__FreeBSD__) && defined(ARCH_64BIT)
     has_crc32 = getenv("QEMU_EMULATING") == NULL
