@@ -61,16 +61,21 @@ Z_INTERNAL void PREFIX(flush_pending)(PREFIX3(stream) *strm);
 extern Z_INTERNAL const unsigned char zng_length_code[];
 extern Z_INTERNAL const unsigned char zng_dist_code[];
 
+/* Write a symbol to the symbol buffer. dist is 0 when lc is a literal. */
+static inline void put_symbol(unsigned char *sym, uint32_t dist, uint32_t lc) {
+#if OPTIMAL_CMP >= 32
+    zng_memwrite_4(sym, Z_U32_TO_LE(dist | (lc << 16)));
+#else
+    sym[0] = (uint8_t)(dist);
+    sym[1] = (uint8_t)(dist >> 8);
+    sym[2] = (uint8_t)lc;
+#endif
+}
+
 static inline int zng_tr_tally_lit(deflate_state *s, unsigned char c) {
     /* c is the unmatched char */
     unsigned int sym_next = s->sym_next;
-#if OPTIMAL_CMP >= 32
-    zng_memwrite_4(&s->sym_buf[sym_next], Z_U32_TO_LE((uint32_t)c << 16));
-#else
-    s->sym_buf[sym_next] = 0;
-    s->sym_buf[sym_next+1] = 0;
-    s->sym_buf[sym_next+2] = c;
-#endif
+    put_symbol(&s->sym_buf[sym_next], 0, c);
     s->sym_next = sym_next + 3;
     s->dyn_ltree[c].Freq++;
     Tracevv((stderr, "%c", c));
@@ -85,13 +90,7 @@ static inline int zng_tr_tally_dist(deflate_state* s, uint32_t dist, uint32_t le
     /* dist: distance of matched string */
     /* len: match length-STD_MIN_MATCH */
     unsigned int sym_next = s->sym_next;
-#if OPTIMAL_CMP >= 32
-    zng_memwrite_4(&s->sym_buf[sym_next], Z_U32_TO_LE(dist | ((uint32_t)len << 16)));
-#else
-    s->sym_buf[sym_next] = (uint8_t)(dist);
-    s->sym_buf[sym_next+1] = (uint8_t)(dist >> 8);
-    s->sym_buf[sym_next+2] = (uint8_t)len;
-#endif
+    put_symbol(&s->sym_buf[sym_next], dist, len);
     s->sym_next = sym_next + 3;
     dist--;
     Assert(dist < MAX_DIST(s) && (uint16_t)d_code(dist) < (uint16_t)D_CODES,
