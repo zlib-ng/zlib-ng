@@ -180,8 +180,6 @@ static void clear_hash(deflate_state *s) {
     s->head_past_end = 0;
 }
 
-#define CLEAR_HASH(s) clear_hash(s)
-
 /* Configurations that never read the hash table. When deflateParams() switches
  * to a configuration that does read it, it rebuilds the table from the window.
  */
@@ -496,7 +494,7 @@ int32_t Z_EXPORT PREFIX(deflateSetDictionary)(PREFIX3(stream) *strm, const uint8
     if (dictLength >= s->w_size) {
         if (wrap == 0) {            /* already empty otherwise */
             if (!hashless)
-                CLEAR_HASH(s);
+                clear_hash(s);
             s->strstart = 0;
             s->block_start = 0;
             s->insert = 0;
@@ -714,7 +712,7 @@ int32_t Z_EXPORT PREFIX(deflateParams)(PREFIX3(stream) *strm, int32_t level, int
 
     /* Rebuild the hash chains when fill_window is called. */
     if (stale_chain && !hashless) {
-        CLEAR_HASH(s);
+        clear_hash(s);
         s->ins_h = 0;
         s->insert = MIN(s->strstart, s->w_size);
     }
@@ -1130,7 +1128,7 @@ int32_t Z_EXPORT PREFIX(deflate)(PREFIX3(stream) *strm, int32_t flush) {
                  * as a special marker by inflate_sync().
                  */
                 if (flush == Z_FULL_FLUSH) {
-                    CLEAR_HASH(s);             /* forget history */
+                    clear_hash(s);             /* forget history */
                     if (s->lookahead == 0) {
                         s->strstart = 0;
                         s->block_start = 0;
@@ -1266,7 +1264,7 @@ static void lm_init(deflate_state *s) {
     s->fill_end = 2 * s->w_size - MIN_LOOKAHEAD;
 
     if (!HASHLESS(s->level, s->strategy)) {
-        CLEAR_HASH(s);
+        clear_hash(s);
     }
 
     /* Set the default configuration parameters:
