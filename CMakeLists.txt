@@ -729,7 +729,15 @@ if(WITH_OPTIM)
     add_definitions(-DWITH_OPTIM)
     if(BASEARCH_ARM_FOUND)
         add_definitions(-DARM_FEATURES)
-        if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
+        # CMAKE_SYSTEM_NAME is not a reliable proxy for the target defining
+        # __linux__ (e.g. Android), so test the preprocessor macro itself.
+        check_c_source_compiles("
+            #ifndef __linux__
+            #error Not Linux
+            #endif
+            int main(void) { return 0; }
+        " TARGET_IS_LINUX)
+        if(TARGET_IS_LINUX)
             if(ARCH_64BIT)
                 check_c_source_compiles(
                     "#include <sys/auxv.h>
@@ -825,7 +833,27 @@ if(WITH_OPTIM)
                 if(ARM_AUXV_HAS_CRC32)
                     add_definitions(-DARM_AUXV_HAS_CRC32)
                 else()
-                    message(STATUS "HWCAP_CRC32 not present in sys/auxv.h; cannot detect support at runtime.")
+                    # Older headers may not define HWCAP_CRC32, but
+                    # elf_aux_info() and AT_HWCAP are available. Define
+                    # the missing bit (1 << 7) instead of giving up.
+                    check_c_source_compiles(
+                        "#include <sys/auxv.h>
+                        #ifndef HWCAP_CRC32
+                        # define HWCAP_CRC32 (1 << 7)
+                        #endif
+                        int main() {
+                            unsigned long hwcap;
+                            elf_aux_info(AT_HWCAP, &hwcap, sizeof(hwcap));
+                            return (hwcap & HWCAP_CRC32);
+                        }"
+                        ARM_AUXV_HAS_CRC32_FALLBACK
+                    )
+                    if(ARM_AUXV_HAS_CRC32_FALLBACK)
+                        message(WARNING "HWCAP_CRC32 not present in sys/auxv.h; defining HWCAP_CRC32=128 as a fallback for runtime detection.")
+                        add_definitions(-DARM_AUXV_HAS_CRC32 -DHWCAP_CRC32=128)
+                    else()
+                        message(STATUS "HWCAP_CRC32 not present in sys/auxv.h; cannot detect support at runtime.")
+                    endif()
                 endif()
             else()
                 check_c_source_compiles(
@@ -840,7 +868,31 @@ if(WITH_OPTIM)
                 if(ARM_AUXV_HAS_CRC32)
                     add_definitions(-DARM_AUXV_HAS_CRC32)
                 else()
-                    message(STATUS "HWCAP2_CRC32 not present in sys/auxv.h; cannot detect support at runtime.")
+                    # Older headers may not define HWCAP2_CRC32 (or
+                    # AT_HWCAP2), but elf_aux_info() is available. Define
+                    # the missing bits (HWCAP2_CRC32 is 1 << 4, AT_HWCAP2
+                    # is 26) instead of giving up.
+                    check_c_source_compiles(
+                        "#include <sys/auxv.h>
+                        #ifndef HWCAP2_CRC32
+                        # define HWCAP2_CRC32 (1 << 4)
+                        #endif
+                        #ifndef AT_HWCAP2
+                        # define AT_HWCAP2 26
+                        #endif
+                        int main() {
+                            unsigned long hwcap2;
+                            elf_aux_info(AT_HWCAP2, &hwcap2, sizeof(hwcap2));
+                            return (hwcap2 & HWCAP2_CRC32);
+                        }"
+                        ARM_AUXV_HAS_CRC32_FALLBACK
+                    )
+                    if(ARM_AUXV_HAS_CRC32_FALLBACK)
+                        message(WARNING "HWCAP2_CRC32 not present in sys/auxv.h; defining HWCAP2_CRC32=16 and AT_HWCAP2=26 as fallbacks for runtime detection.")
+                        add_definitions(-DARM_AUXV_HAS_CRC32 -DHWCAP2_CRC32=16 -DAT_HWCAP2=26)
+                    else()
+                        message(STATUS "HWCAP2_CRC32 not present in sys/auxv.h; cannot detect support at runtime.")
+                    endif()
                 endif()
             endif()
         endif()
