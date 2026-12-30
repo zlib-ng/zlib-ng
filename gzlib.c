@@ -121,9 +121,7 @@ static gzFile gz_open(const void *path, int fd, const char *mode) {
 #ifdef O_CLOEXEC
     int cloexec = 0;
 #endif
-#ifdef O_EXCL
     int exclusive = 0;
-#endif
 
     /* check input */
     if (path == NULL)
@@ -161,11 +159,9 @@ static gzFile gz_open(const void *path, int fd, const char *mode) {
                 cloexec = 1;
                 break;
 #endif
-#ifdef O_EXCL
             case 'x':
                 exclusive = 1;
                 break;
-#endif
             case 'f':
                 state->strategy = Z_FILTERED;
                 break;
@@ -202,6 +198,14 @@ static gzFile gz_open(const void *path, int fd, const char *mode) {
         }
         state->direct = 1;      /* for empty file */
     }
+
+#ifndef O_EXCL
+    if (exclusive && state->mode != GZ_READ && fd < 0) {
+        /* exclusive creation request can't be honored -- fail out */
+        gz_state_free(state);
+        return NULL;
+    }
+#endif
 
     /* save the path name for error messages */
 #ifdef WIDECHAR
