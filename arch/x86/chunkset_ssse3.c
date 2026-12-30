@@ -65,6 +65,33 @@ static inline chunk_t GET_CHUNK_MAG(uint8_t *buf, size_t *chunk_rem, size_t dist
 
 #include "chunkset_tpl.h"
 
+/* Copy more than two chunks with aligned stores between the first and the last */
+static Z_NOINLINE uint8_t* chunkcopy_aligned(uint8_t *out, uint8_t const *from, size_t len) {
+    uint8_t *last = out + len - sizeof(chunk_t);
+    uint8_t const *from_last = from + len - sizeof(chunk_t);
+    size_t align = sizeof(chunk_t) - ((uintptr_t)out % sizeof(chunk_t));
+    chunk_t chunk;
+    loadchunk(from, &chunk);
+    storechunk(out, &chunk);
+    out += align;
+    from += align;
+    do {
+        loadchunk(from, &chunk);
+        _mm_store_si128((__m128i *)out, chunk);
+        out += sizeof(chunk_t);
+        from += sizeof(chunk_t);
+    } while (out < last);
+    loadchunk(from_last, &chunk);
+    storechunk(last, &chunk);
+    return last + sizeof(chunk_t);
+}
+
+/* For CPUs without SSE4.2, which are slow at unaligned stores */
+#define INFLATE_FAST     inflate_fast_aligned_ssse3
+#define COPY_LONG        chunkcopy_aligned
+
+#include "inffast_tpl.h"
+
 #define INFLATE_FAST     inflate_fast_wide_ssse3
 #define USE_WIDE_COPY
 

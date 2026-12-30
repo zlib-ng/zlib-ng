@@ -142,7 +142,8 @@ static int init_functable(void) {
         ft.adler32_copy = &adler32_copy_ssse3;
 #  ifndef X86_AVX2_NATIVE
         ft.chunkmemset_safe = &chunkmemset_safe_ssse3;
-        ft.inflate_fast = &inflate_fast_ssse3;
+        /* CPUs with SSE4.2 are fast at unaligned stores */
+        ft.inflate_fast = cf.x86.has_sse42 ? &inflate_fast_ssse3 : &inflate_fast_aligned_ssse3;
         ft.inflate_fast_safe = &inflate_fast_safe_ssse3;
 #  endif
     }
