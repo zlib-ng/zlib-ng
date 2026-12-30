@@ -3,17 +3,18 @@
 // Copyright (C) 2019 Hans Kristian Rosbach
 // Licensed under the Zlib license, see LICENSE.md for details
 
+// ARM64EC defines both _M_ARM64EC and _M_X64, so check for ARM first.
+// ARM
+#if defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    #error archfound aarch64
+
 // x86_64
-#if defined(__x86_64__) || defined(_M_X64)
+#elif defined(__x86_64__) || defined(_M_X64)
     #error archfound x86_64
 
 // x86
 #elif defined(__i386) || defined(_M_IX86)
     #error archfound i686
-
-// ARM
-#elif defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
-    #error archfound aarch64
 #elif defined(__arm__) || defined(__arm) || defined(_M_ARM) || defined(__TARGET_ARCH_ARM)
     #if defined(__ARM64_ARCH_8__) || defined(__ARMv8__) || defined(__ARMv8_A__)
         #error archfound armv8
