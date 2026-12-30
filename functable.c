@@ -22,7 +22,7 @@
 #elif defined(_MSC_VER)
 #  define FUNCTABLE_ASSIGN(VAR, FUNC_NAME) \
     _InterlockedExchangePointer((void * volatile *)&(functable.FUNC_NAME), (void *)(VAR.FUNC_NAME))
-#  if defined(_M_ARM) || defined(_M_ARM64)
+#  if defined(_M_ARM) || defined(_M_ARM64) || defined(_M_ARM64EC)
 #    define FUNCTABLE_BARRIER() do { \
     _ReadWriteBarrier();  \
     __dmb(0xB); /* _ARM_BARRIER_ISH */ \
