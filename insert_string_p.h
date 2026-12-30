@@ -9,24 +9,12 @@
 #define KNUTH_SHIFT (32 - HASH_BITS)
 #define UPDATE_HASH_KNUTH(h,val) h = (((val) * 2654435761U) >> KNUTH_SHIFT)
 
-#if (HASH_SIZE) > 65536u
-#  define ROLL_HASH_SIZE 65536
-#else
-#  define ROLL_HASH_SIZE HASH_SIZE
-#endif
-#define ROLL_MASK ((HASH_SIZE / 2) - 1u))
-#define UPDATE_HASH_ROLL(h,val) h = (((h << 5) ^ ((uint8_t)(val))) & ROLL_MASK
+/* Hash three bytes into the lower half of head[], the shift drops the fourth one read. */
+#define UPDATE_HASH_KNUTH3(h,val) h = ((((val) << 8) * 506832829U) >> (KNUTH_SHIFT + 1))
 
-/* ===========================================================================
- * Update a hash value with the given input byte
- * IN  assertion: all calls to UPDATE_HASH are made with consecutive
- *    input characters, so that a running hash key can be computed from the
- *    previous key instead of complete recalculation each time.
- */
-Z_FORCEINLINE static uint32_t update_hash_roll(uint32_t h, uint32_t val) {
-    UPDATE_HASH_ROLL(h, val);
-    return h;
-}
+/* The upper half of head[] is free at level 9, so it holds the link after next. */
+#define HAVE_ROLL_PREV2 (HASH_SIZE >= 65536u)
+#define ROLL_PREV2(s) ((s)->head + HASH_SIZE / 2)
 
 /* ===========================================================================
  * Insert string str in the dictionary using a pre-read value and set match_head
@@ -114,17 +102,31 @@ Z_FORCEINLINE static void insert_knuth_one(Pos *headp, Pos *prevp, const unsigne
     }
 }
 
-Z_FORCEINLINE static uint32_t insert_roll(deflate_state *const s, unsigned char *window, uint32_t str) {
-    uint8_t *strstart = window + str + (STD_MIN_MATCH-1);
-    uint32_t h, head;
+/* ===========================================================================
+ * Three byte hash of the string at str.
+ */
+Z_FORCEINLINE static uint32_t hash_roll(const unsigned char *window, uint32_t str) {
+    uint32_t h, val = Z_U32_FROM_LE(zng_memread_4(window + str));
 
-    h = s->ins_h;
-    UPDATE_HASH_ROLL(h, strstart[0]);
-    s->ins_h = h;
+    UPDATE_HASH_KNUTH3(h, val);
+    return h;
+}
 
-    head = s->head[h];
+/* ===========================================================================
+ * Same as insert_knuth for the three byte hash. The chain head has to wait for the multiply,
+ * so this takes the hash of str from the previous call and hashes the string after it.
+ */
+Z_FORCEINLINE static uint32_t insert_roll(deflate_state *const s, unsigned char *window, uint32_t str, uint32_t *next_hash) {
+    uint32_t h = *next_hash;
+    uint32_t head = s->head[h];
+
+    Assert(h == hash_roll(window, str), "stale hash");
+    *next_hash = hash_roll(window, str + 1);
     if (LIKELY(head != str)) {
         s->prev[str & W_MASK(s)] = (Pos)head;
+#if HAVE_ROLL_PREV2
+        ROLL_PREV2(s)[str & W_MASK(s)] = s->prev[head & W_MASK(s)];
+#endif
         s->head[h] = (Pos)str;
     }
     return head;
@@ -254,28 +256,38 @@ Z_FORCEINLINE static void insert_knuth_batch_head_static(deflate_state *const s,
     }
 }
 
-Z_FORCEINLINE static void insert_roll_batch_static(deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count) {
-    uint8_t *strstart = window + str + (STD_MIN_MATCH-1);
-    uint8_t *strend = strstart + count;
-
+Z_FORCEINLINE static void insert_roll_batch_links(deflate_state *const s, unsigned char *window, uint32_t str,
+                                                  uint32_t count, const int second_link) {
     /* Local pointers to avoid indirection */
     Pos *headp = s->head;
     Pos *prevp = s->prev;
-    uint32_t h = s->ins_h;
+    Pos *prev2p = ROLL_PREV2(s);
     const unsigned int w_mask = W_MASK(s);
+    uint32_t end = str + count;
 
-    for (uint32_t idx = str; strstart < strend; idx++, strstart++) {
-        uint32_t head;
+    while (str < end) {
+        /* Eight bytes hold six strings. */
+        uint64_t val = Z_U64_FROM_LE(zng_memread_8(window + str));
+        uint32_t stop = MIN(end, str + 6);
 
-        UPDATE_HASH_ROLL(h, strstart[0]);
+        for (; str < stop; str++, val >>= 8) {
+            uint32_t h, head;
 
-        head = headp[h];
-        if (LIKELY(head != idx)) {
-            prevp[idx & w_mask] = (Pos)head;
-            headp[h] = (Pos)idx;
+            UPDATE_HASH_KNUTH3(h, (uint32_t)val);
+
+            head = headp[h];
+            if (LIKELY(head != str)) {
+                prevp[str & w_mask] = (Pos)head;
+                if (second_link)
+                    prev2p[str & w_mask] = prevp[head & w_mask];
+                headp[h] = (Pos)str;
+            }
         }
     }
-    s->ins_h = h;
+}
+
+Z_FORCEINLINE static void insert_roll_batch_static(deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count) {
+    insert_roll_batch_links(s, window, str, count, HAVE_ROLL_PREV2);
 }
 
 /* ===========================================================================
@@ -302,17 +314,6 @@ Z_FORCEINLINE static void insert_knuth_batch_tail_static(deflate_state *const s,
 
     insert_skip(s, str, skip);
     insert_knuth_batch_static(s, window, str + skip, tail);
-}
-
-Z_FORCEINLINE static void insert_roll_batch_tail_static(deflate_state *const s, unsigned char *window, uint32_t str,
-                                                        uint32_t count, uint32_t tail) {
-    uint32_t skip = count - tail;
-
-    insert_skip(s, str, skip);
-    str += skip;
-    /* Seed the rolling hash with two bytes, the insert feeds the third. */
-    s->ins_h = update_hash_roll(window[str], window[str + 1]);
-    insert_roll_batch_static(s, window, str, tail);
 }
 
 #endif

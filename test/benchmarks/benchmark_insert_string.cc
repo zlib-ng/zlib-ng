@@ -48,9 +48,6 @@ public:
         memset(s->head, 0, HASH_SIZE * sizeof(Pos));
         memset(s->prev, 0, MAX_WSIZE * sizeof(Pos));
 
-        // Initialize rolling hash state for rolling variant
-        s->ins_h = 0;
-
         // Fill window with deterministic data patterns
         for (size_t i = 0; i < TEST_WINDOW_SIZE; i++) {
             // Create patterns that will exercise the hash function well
@@ -84,7 +81,6 @@ public:
             // Reset hash tables to ensure consistent starting state
             memset(s->head, 0, HASH_SIZE * sizeof(Pos));
             memset(s->prev, 0, MAX_WSIZE * sizeof(Pos));
-            s->ins_h = 0;
 
             state.ResumeTiming();
 
@@ -137,7 +133,6 @@ public:
             // Reset hash tables
             memset(s->head, 0, HASH_SIZE * sizeof(Pos));
             memset(s->prev, 0, MAX_WSIZE * sizeof(Pos));
-            s->ins_h = 0;
 
             state.ResumeTiming();
 
@@ -149,6 +144,11 @@ public:
         }
     }
 };
+
+static uint32_t insert_roll_single(deflate_state *const s, unsigned char *window, uint32_t str) {
+    uint32_t hash = hash_roll(window, str);
+    return insert_roll(s, window, str, &hash);
+}
 
 #define BENCHMARK_INSERT_SINGLE(name, fptr, support_flag) \
     BENCHMARK_DEFINE_F(insert_single_bench, name)(benchmark::State& state) { \
@@ -165,4 +165,4 @@ public:
         ->Unit(benchmark::kNanosecond);
 
 BENCHMARK_INSERT_SINGLE(knuth_hash, ::insert_knuth, 1);
-BENCHMARK_INSERT_SINGLE(roll_hash, ::insert_roll, 1);
+BENCHMARK_INSERT_SINGLE(roll_hash, insert_roll_single, 1);

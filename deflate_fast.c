@@ -80,7 +80,7 @@ Z_INTERNAL block_state deflate_fast(deflate_state *s, int flush) {
                 insert_knuth_spread_static(s, window, s->strstart + 1, match_len - 1 , max_inserts);
             } else {
                 insert_knuth(s, window, s->strstart + 2 - STD_MIN_MATCH + match_len);
-                /* If lookahead < WANT_MIN_MATCH, ins_h is garbage, but it does not
+                /* If lookahead < WANT_MIN_MATCH, the hash is garbage, but it does not
                  * matter since it will be recomputed at next deflate call.
                  */
             }

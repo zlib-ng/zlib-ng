@@ -149,6 +149,8 @@ typedef void (* insert_batch_func)   (deflate_state *const s, unsigned char *win
 void         insert_knuth_batch      (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
 void         insert_knuth_stepped    (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count, uint32_t step);
 void         insert_roll_batch       (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
+void         insert_roll_batch_tail  (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count,
+                                      uint32_t tail, uint32_t dist);
 void         insert_knuth_batch_head (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
 
 /* Match function. Returns the longest match. */
@@ -222,8 +224,6 @@ struct ALIGNED_(64) internal_state {
      */
 
     Pos *head; /* Heads of the hash chains or 0. */
-
-    uint32_t ins_h; /* hash index of string to be inserted */
 
     unsigned int match_length;       /* length of best match */
     int          match_available;    /* set if previous match exists */
