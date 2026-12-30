@@ -259,6 +259,10 @@ static gzFile gz_open(const void *path, int fd, const char *mode) {
         gz_state_free(state);
         return NULL;
     }
+#if defined(O_CLOEXEC) && defined(FD_CLOEXEC)
+    if (fd > -1 && cloexec)
+        (void)fcntl(state->fd, F_SETFD, fcntl(state->fd, F_GETFD) | FD_CLOEXEC);
+#endif
     if (state->mode == GZ_APPEND) {
         LSEEK(state->fd, 0, SEEK_END);  /* so gzoffset() is correct */
         state->mode = GZ_WRITE;         /* simplify later checks */
