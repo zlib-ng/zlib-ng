@@ -186,7 +186,10 @@ Z_INTERNAL block_state SUFFIX(deflate_medium)(deflate_state *s, int flush) {
          * string following the next current_match.
          */
         if (UNLIKELY(s->lookahead < MIN_LOOKAHEAD)) {
-            PREFIX(fill_window)(s);
+            /* Even with no input, reaching fill_end can require a window slide. */
+            if (s->strm->avail_in || s->strstart >= s->fill_end) {
+                PREFIX(fill_window)(s);
+            }
             if (UNLIKELY(s->lookahead < MIN_LOOKAHEAD && flush == Z_NO_FLUSH)) {
                 return need_more;
             }
