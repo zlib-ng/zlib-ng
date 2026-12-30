@@ -187,6 +187,10 @@ if(WITH_GTEST)
         endif()
 
         if(NOT TEST_STOCK_ZLIB)
+            if(WITH_COMPAT_HEADER AND NOT ZLIB_COMPAT AND ZLIB_SYMBOL_PREFIX STREQUAL "")
+                list(APPEND TEST_SRCS test_compat_header.cc)
+            endif()
+
             if(NOT BUILD_SHARED_LIBS)
                 list(APPEND TEST_SRCS
                     test_adler32.cc           # adler32_neon(), etc
