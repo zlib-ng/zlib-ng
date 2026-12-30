@@ -1522,6 +1522,76 @@ EOF
     fi
 }
 
+check_arm_hwcap_crc32_fallback_bsd() {
+    # Older headers may not define HWCAP_CRC32, but elf_aux_info()
+    # and AT_HWCAP are available. The CRC32 bit is 1 << 7.
+    cat > $test.c << EOF
+#include <sys/auxv.h>
+#ifndef HWCAP_CRC32
+# define HWCAP_CRC32 (1 << 7)
+#endif
+int main() {
+    unsigned long hwcap;
+    elf_aux_info(AT_HWCAP, &hwcap, sizeof(hwcap));
+    return (hwcap & HWCAP_CRC32);
+}
+EOF
+    if try $CC -c $CFLAGS $test.c; then
+        ARM_HWCAP_CRC32_FALLBACK_BSD=1
+        echo "Checking for HWCAP_CRC32 fallback ... Yes." | tee -a configure.log
+    else
+        ARM_HWCAP_CRC32_FALLBACK_BSD=0
+        echo "Checking for HWCAP_CRC32 fallback ... No." | tee -a configure.log
+    fi
+}
+
+check_arm_hwcap2_crc32_fallback_bsd() {
+    # Older headers may not define HWCAP2_CRC32 (or AT_HWCAP2), but
+    # elf_aux_info() is available. HWCAP2_CRC32 is 1 << 4 and
+    # AT_HWCAP2 is 26.
+    cat > $test.c << EOF
+#include <sys/auxv.h>
+#ifndef HWCAP2_CRC32
+# define HWCAP2_CRC32 (1 << 4)
+#endif
+#ifndef AT_HWCAP2
+# define AT_HWCAP2 26
+#endif
+int main() {
+    unsigned long hwcap2;
+    elf_aux_info(AT_HWCAP2, &hwcap2, sizeof(hwcap2));
+    return (hwcap2 & HWCAP2_CRC32);
+}
+EOF
+    if try $CC -c $CFLAGS $test.c; then
+        ARM_HWCAP2_CRC32_FALLBACK_BSD=1
+        echo "Checking for HWCAP2_CRC32 fallback ... Yes." | tee -a configure.log
+    else
+        ARM_HWCAP2_CRC32_FALLBACK_BSD=0
+        echo "Checking for HWCAP2_CRC32 fallback ... No." | tee -a configure.log
+    fi
+}
+
+check_target_os() {
+    # $1: target compiler macro to test (e.g. __linux__)
+    # Returns 0 if the macro is defined, 1 otherwise.
+    # The uname/CHOST-derived platform flags miss cross targets such
+    # as Android, so test the target compiler's macro instead.
+    cat > $test.c << EOF
+#ifndef $1
+# error Not $1
+#endif
+int main() { return 0; }
+EOF
+    if try $CC -c $CFLAGS $test.c; then
+        echo "Checking for $1 ... Yes." | tee -a configure.log
+        return 0
+    else
+        echo "Checking for $1 ... No." | tee -a configure.log
+        return 1
+    fi
+}
+
 check_armv6_intrinsics() {
     # Check whether -march=armv6 works correctly
     cat > $test.c << EOF
@@ -2212,7 +2282,11 @@ EOF
             fi
 
 
-            if test $LINUX -eq 1; then
+            if check_target_os __linux__; then TARGET_IS_LINUX=1; else TARGET_IS_LINUX=0; fi
+            if check_target_os __FreeBSD__; then TARGET_IS_FREEBSD=1; else TARGET_IS_FREEBSD=0; fi
+            if check_target_os __OpenBSD__; then TARGET_IS_OPENBSD=1; else TARGET_IS_OPENBSD=0; fi
+
+            if test $TARGET_IS_LINUX -eq 1; then
                 if test "$ARCH" = "aarch64"; then
                     cat > $test.c <<EOF
 #include <sys/auxv.h>
@@ -2224,7 +2298,7 @@ EOF
                         CFLAGS="${CFLAGS} -DARM_AUXV_HAS_CRC32"
                         SFLAGS="${SFLAGS} -DARM_AUXV_HAS_CRC32"
                     else
-                        check_arm_hwcap_crc32_fallback()
+                        check_arm_hwcap_crc32_fallback
                         if test $ARM_HWCAP_CRC32_FALLBACK -eq 1; then
                             echo "WARNING: HWCAP_CRC32 not present in sys/auxv.h; defining HWCAP_CRC32=128 as a fallback for runtime detection." | tee -a configure.log
                             CFLAGS="${CFLAGS} -DARM_AUXV_HAS_CRC32 -DHWCAP_CRC32=128"
@@ -2255,7 +2329,7 @@ EOF
                             CFLAGS="${CFLAGS} -DARM_AUXV_HAS_CRC32 -DARM_ASM_HWCAP"
                             SFLAGS="${SFLAGS} -DARM_AUXV_HAS_CRC32 -DARM_ASM_HWCAP"
                         else
-                            check_arm_hwcap2_crc32_fallback()
+                            check_arm_hwcap2_crc32_fallback
                             if test $ARM_HWCAP2_CRC32_FALLBACK -eq 1; then
                                 echo "WARNING: HWCAP2_CRC32 not present in sys/auxv.h or asm/hwcap.h; defining HWCAP2_CRC32=16 and AT_HWCAP2=26 as fallbacks for runtime detection." | tee -a configure.log
                                 CFLAGS="${CFLAGS} -DARM_AUXV_HAS_CRC32 -DHWCAP2_CRC32=16 -DAT_HWCAP2=26"
@@ -2269,7 +2343,7 @@ EOF
                 fi
             fi
 
-            if test $FREEBSD -eq 1 -o $OPENBSD -eq 1; then
+            if test $TARGET_IS_FREEBSD -eq 1 -o $TARGET_IS_OPENBSD -eq 1; then
                 if test "$ARCH" = "aarch64"; then
                     cat > $test.c <<EOF
 #include <sys/auxv.h>
@@ -2283,7 +2357,14 @@ EOF
                         CFLAGS="${CFLAGS} -DARM_AUXV_HAS_CRC32"
                         SFLAGS="${SFLAGS} -DARM_AUXV_HAS_CRC32"
                     else
-                        echo "HWCAP_CRC32 not present in sys/auxv.h; cannot detect support at runtime." | tee -a configure.log
+                        check_arm_hwcap_crc32_fallback_bsd
+                        if test $ARM_HWCAP_CRC32_FALLBACK_BSD -eq 1; then
+                            echo "WARNING: HWCAP_CRC32 not present in sys/auxv.h; defining HWCAP_CRC32=128 as a fallback for runtime detection." | tee -a configure.log
+                            CFLAGS="${CFLAGS} -DARM_AUXV_HAS_CRC32 -DHWCAP_CRC32=128"
+                            SFLAGS="${SFLAGS} -DARM_AUXV_HAS_CRC32 -DHWCAP_CRC32=128"
+                        else
+                            echo "HWCAP_CRC32 not present in sys/auxv.h; cannot detect support at runtime." | tee -a configure.log
+                        fi
                     fi
                 else
                     cat > $test.c <<EOF
@@ -2298,7 +2379,14 @@ EOF
                         CFLAGS="${CFLAGS} -DARM_AUXV_HAS_CRC32"
                         SFLAGS="${SFLAGS} -DARM_AUXV_HAS_CRC32"
                     else
-                        echo "HWCAP2_CRC32 not present in sys/auxv.h; cannot detect support at runtime." | tee -a configure.log
+                        check_arm_hwcap2_crc32_fallback_bsd
+                        if test $ARM_HWCAP2_CRC32_FALLBACK_BSD -eq 1; then
+                            echo "WARNING: HWCAP2_CRC32 not present in sys/auxv.h; defining HWCAP2_CRC32=16 and AT_HWCAP2=26 as fallbacks for runtime detection." | tee -a configure.log
+                            CFLAGS="${CFLAGS} -DARM_AUXV_HAS_CRC32 -DHWCAP2_CRC32=16 -DAT_HWCAP2=26"
+                            SFLAGS="${SFLAGS} -DARM_AUXV_HAS_CRC32 -DHWCAP2_CRC32=16 -DAT_HWCAP2=26"
+                        else
+                            echo "HWCAP2_CRC32 not present in sys/auxv.h; cannot detect support at runtime." | tee -a configure.log
+                        fi
                     fi
 
                 fi

@@ -32,6 +32,12 @@ static int arm_has_crc32(void) {
 #if defined(__ARM_FEATURE_CRC32)
     /* Compile-time check */
     has_crc32 = 1;
+#elif defined(ARM_AUXV_HAS_CRC32) && defined(__linux__) && defined(HAVE_SYS_AUXV_H)
+#  ifdef HWCAP_CRC32
+    has_crc32 = (getauxval(AT_HWCAP) & HWCAP_CRC32) != 0;
+#  elif defined(HWCAP2_CRC32)
+    has_crc32 = (getauxval(AT_HWCAP2) & HWCAP2_CRC32) != 0;
+#  endif
 #elif defined(ARM_AUXV_HAS_CRC32) && (defined(__FreeBSD__) || defined(__OpenBSD__)) && defined(HAVE_SYS_AUXV_H)
 #  ifdef HWCAP_CRC32
     unsigned long hwcap = 0;
@@ -44,16 +50,13 @@ static int arm_has_crc32(void) {
         hwcap2 = 0;
     has_crc32 = (hwcap2 & HWCAP2_CRC32) != 0;
 #  endif
-#elif defined(ARM_AUXV_HAS_CRC32) && defined(__linux__) && defined(HAVE_SYS_AUXV_H)
-#  ifdef HWCAP_CRC32
-    has_crc32 = (getauxval(AT_HWCAP) & HWCAP_CRC32) != 0;
-#  elif defined(HWCAP2_CRC32)
-    has_crc32 = (getauxval(AT_HWCAP2) & HWCAP2_CRC32) != 0;
-#  endif
-#elif defined(__FreeBSD__) && defined(ARCH_64BIT)
+/* The register/sysctl fallbacks below need headers that are only
+   included when sys/auxv.h is absent, so do not reach them when
+   HAVE_SYS_AUXV_H is set but the auxv probe failed. */
+#elif defined(__FreeBSD__) && defined(ARCH_64BIT) && !defined(HAVE_SYS_AUXV_H)
     has_crc32 = getenv("QEMU_EMULATING") == NULL
       && ID_AA64ISAR0_CRC32_VAL(READ_SPECIALREG(id_aa64isar0_el1)) >= ID_AA64ISAR0_CRC32_BASE;
-#elif defined(__OpenBSD__) && defined(ARCH_64BIT)
+#elif defined(__OpenBSD__) && defined(ARCH_64BIT) && !defined(HAVE_SYS_AUXV_H)
     int isar0_mib[] = { CTL_MACHDEP, CPU_ID_AA64ISAR0 };
     uint64_t isar0 = 0;
     size_t len = sizeof(isar0);
