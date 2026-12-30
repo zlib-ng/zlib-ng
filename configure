@@ -1421,7 +1421,10 @@ check_neon_compiler_flag() {
  #else
  #  include <arm_neon.h>
 #endif
-int main() { return 0; }
+uint8x16_t f(uint8x16_t x, uint8x16_t y) {
+    return vaddq_u8(x, y);
+}
+int main(void) { return 0; }
 EOF
     if try $CC -c $CFLAGS $neonflag $test.c; then
         NEON_AVAILABLE=1
@@ -1642,6 +1645,10 @@ check_power8_intrinsics() {
 #include <machine/cpu.h>
 #endif
 #include <sys/auxv.h>
+#include <altivec.h>
+vector unsigned long long f(vector unsigned long long a, unsigned long long *b) {
+    return vec_add(a, vec_xl(0, b));
+}
 int main() {
 #if defined(__FreeBSD__) || defined(__OpenBSD__)
   unsigned long hwcap;
@@ -1668,6 +1675,10 @@ check_power9_intrinsics() {
 #include <machine/cpu.h>
 #endif
 #include <sys/auxv.h>
+#include <altivec.h>
+int f(vector unsigned char a, vector unsigned char b) {
+    return vec_cntlz_lsbb((vector unsigned char)vec_cmpne(a, b));
+}
 int main() {
 #if defined(__FreeBSD__) || defined(__OpenBSD__)
   unsigned long hwcap;

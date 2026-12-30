@@ -559,6 +559,10 @@ macro(check_power8_intrinsics)
         #ifdef __FreeBSD__
         #include <machine/cpu.h>
         #endif
+        #include <altivec.h>
+        vector unsigned long long f(vector unsigned long long a, unsigned long long *b) {
+            return vec_add(a, vec_xl(0, b));
+        }
         int main() {
         #if defined(__FreeBSD__) || defined(__OpenBSD__)
             unsigned long hwcap;
@@ -574,6 +578,10 @@ macro(check_power8_intrinsics)
         check_c_source_compiles(
             "#include <sys/auxv.h>
             #include <linux/auxvec.h>
+            #include <altivec.h>
+            vector unsigned long long f(vector unsigned long long a, unsigned long long *b) {
+                return vec_add(a, vec_xl(0, b));
+            }
             int main() {
                 return (getauxval(AT_HWCAP2) & PPC_FEATURE2_ARCH_2_07);
             }"
@@ -598,8 +606,9 @@ macro(check_rvv_intrinsics)
     set(CMAKE_REQUIRED_FLAGS "${RISCVFLAG} ${NATIVEFLAG} ${ZNOLTOFLAG}")
     check_c_source_compiles(
         "#include <riscv_vector.h>
-        int main() {
-            return 0;
+        int main(void) {
+            size_t vl = __riscv_vsetvlmax_e8m1();
+            return (int)vl;
         }"
         HAVE_RVV_INTRIN
     )
@@ -654,6 +663,10 @@ macro(check_power9_intrinsics)
         #ifdef __FreeBSD__
         #include <machine/cpu.h>
         #endif
+        #include <altivec.h>
+        int f(vector unsigned char a, vector unsigned char b) {
+            return vec_cntlz_lsbb((vector unsigned char)vec_cmpne(a, b));
+        }
         int main() {
         #if defined(__FreeBSD__) || defined(__OpenBSD__)
             unsigned long hwcap;
@@ -669,6 +682,10 @@ macro(check_power9_intrinsics)
         check_c_source_compiles(
             "#include <sys/auxv.h>
             #include <linux/auxvec.h>
+            #include <altivec.h>
+            int f(vector unsigned char a, vector unsigned char b) {
+                return vec_cntlz_lsbb((vector unsigned char)vec_cmpne(a, b));
+            }
             int main() {
                 return (getauxval(AT_HWCAP2) & PPC_FEATURE2_ARCH_3_00);
             }"
