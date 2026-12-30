@@ -17,6 +17,10 @@
 #define ROLL_MASK ((HASH_SIZE / 2) - 1u))
 #define UPDATE_HASH_ROLL(h,val) h = (((h << 5) ^ ((uint8_t)(val))) & ROLL_MASK
 
+/* The rolling hash leaves the upper half of head[] free, so it holds the link after next. */
+#define HAVE_ROLL_PREV2 (HASH_SIZE >= 65536u)
+#define ROLL_PREV2(s) ((s)->head + HASH_SIZE / 2)
+
 /* ===========================================================================
  * Update a hash value with the given input byte
  * IN  assertion: all calls to UPDATE_HASH are made with consecutive
@@ -125,6 +129,9 @@ Z_FORCEINLINE static uint32_t insert_roll(deflate_state *const s, unsigned char 
     head = s->head[h];
     if (LIKELY(head != str)) {
         s->prev[str & W_MASK(s)] = (Pos)head;
+#if HAVE_ROLL_PREV2
+        ROLL_PREV2(s)[str & W_MASK(s)] = s->prev[head & W_MASK(s)];
+#endif
         s->head[h] = (Pos)str;
     }
     return head;
@@ -261,6 +268,9 @@ Z_FORCEINLINE static void insert_roll_batch_static(deflate_state *const s, unsig
     /* Local pointers to avoid indirection */
     Pos *headp = s->head;
     Pos *prevp = s->prev;
+#if HAVE_ROLL_PREV2
+    Pos *prev2p = ROLL_PREV2(s);
+#endif
     uint32_t h = s->ins_h;
     const unsigned int w_mask = W_MASK(s);
 
@@ -272,6 +282,9 @@ Z_FORCEINLINE static void insert_roll_batch_static(deflate_state *const s, unsig
         head = headp[h];
         if (LIKELY(head != idx)) {
             prevp[idx & w_mask] = (Pos)head;
+#if HAVE_ROLL_PREV2
+            prev2p[idx & w_mask] = prevp[head & w_mask];
+#endif
             headp[h] = (Pos)idx;
         }
     }

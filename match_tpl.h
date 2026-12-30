@@ -11,9 +11,19 @@
 #include "insert_string_p.h"
 
 #define GOTO_NEXT_CHAIN \
-    if (--chain_length && (cur_match = prev[cur_match & wmask]) > limit) \
+    if (--chain_length && NEXT_MATCH() > limit) \
         continue; \
     return best_len;
+
+#if defined(LONGEST_MATCH_SLOW_ROLL) && HAVE_ROLL_PREV2
+/* Load the link after next while checking a candidate, so the next step doesn't wait for it. */
+#  define START_CHAIN() next_match = prev[cur_match & wmask]
+#  define NEXT_MATCH() (after_next = prev2[cur_match & wmask], cur_match = next_match, \
+                        next_match = after_next, cur_match)
+#else
+#  define START_CHAIN()
+#  define NEXT_MATCH() (cur_match = prev[cur_match & wmask])
+#endif
 
 /* Set match_start to the longest match starting at the given string and
  * return its length. Matches shorter or equal to prev_length are discarded,
@@ -30,6 +40,10 @@ Z_INTERNAL uint32_t LONGEST_MATCH(deflate_state *const s, uint32_t cur_match) {
     const Pos *prev = s->prev;
 #ifdef LONGEST_MATCH_SLOW
     const Pos *head = s->head;
+#endif
+#if defined(LONGEST_MATCH_SLOW_ROLL) && HAVE_ROLL_PREV2
+    const Pos *prev2 = ROLL_PREV2(s);
+    uint32_t next_match, after_next;
 #endif
     const unsigned char *scan;
     const unsigned char *mbase_start = window;
@@ -135,6 +149,7 @@ Z_INTERNAL uint32_t LONGEST_MATCH(deflate_state *const s, uint32_t cur_match) {
     }
 #endif
     Assert(strstart <= s->fill_end, "need lookahead");
+    START_CHAIN();
     for (;;) {
         if (UNLIKELY(cur_match >= strstart))
             break;
@@ -161,7 +176,7 @@ Z_INTERNAL uint32_t LONGEST_MATCH(deflate_state *const s, uint32_t cur_match) {
                     len = zng_first_diff_byte64(diff);
                     goto short_match_accept;
                 }
-                if (--chain_length == 0 || (cur_match = prev[cur_match & wmask]) <= limit)
+                if (--chain_length == 0 || NEXT_MATCH() <= limit)
                     return best_len;
                 cand_start = zng_memread_8(mbase_start + cur_match);
                 if (scan_start != cand_start) {
@@ -172,7 +187,7 @@ Z_INTERNAL uint32_t LONGEST_MATCH(deflate_state *const s, uint32_t cur_match) {
                             len = zng_first_diff_byte64(diff);
                             goto short_match_accept;
                         }
-                        if (--chain_length == 0 || (cur_match = prev[cur_match & wmask]) <= limit)
+                        if (--chain_length == 0 || NEXT_MATCH() <= limit)
                             return best_len;
                         cand_start = zng_memread_8(mbase_start + cur_match);
                         if (scan_start == cand_start)
@@ -286,6 +301,7 @@ short_match_accept:
                 limit = limit_base+match_offset;
                 mbase_start = window-match_offset;
                 mbase_end = (mbase_start+offset);
+                START_CHAIN();
                 continue;
             }
 #endif
@@ -296,6 +312,8 @@ short_match_accept:
     return best_len;
 }
 
+#undef START_CHAIN
+#undef NEXT_MATCH
 #undef LONGEST_MATCH_SLOW
 #undef LONGEST_MATCH_SLOW_ROLL
 #undef LONGEST_MATCH

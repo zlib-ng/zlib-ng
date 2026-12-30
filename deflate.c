@@ -1223,7 +1223,10 @@ static void lm_init(deflate_state *s) {
     s->fill_end = 2 * s->w_size - MIN_LOOKAHEAD;
 
     if (!HASHLESS(s->level, s->strategy)) {
-        CLEAR_HASH(s);
+        if (s->level >= MIN_ROLL_LEVEL)
+            memset(s->head, 0, HASH_SIZE / 2 * sizeof(Pos));
+        else
+            CLEAR_HASH(s);
     }
 
     /* Set the default configuration parameters:
