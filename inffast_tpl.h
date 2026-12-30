@@ -377,6 +377,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 
  // Cleanup
 #undef INFLATE_FAST
+#undef USE_NARROW_COPY
 #undef COPY_SAFE
 
 /* The chunkset macros are shared by every instantiation, so they can only be
@@ -396,6 +397,5 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #  undef HAVE_HALFCHUNKCOPY
 #  undef HAVE_HALF_CHUNK
 #  undef HAVE_MASKED_READWRITE
-#  undef USE_NARROW_COPY
 #  undef USE_SAFE_MODE
 #endif
