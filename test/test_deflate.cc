@@ -12,6 +12,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
+
 #include <gtest/gtest.h>
 
 #include "test_data_p.h"
@@ -240,11 +242,15 @@ TEST(deflate_rle, run_boundaries) {
     }
 }
 
+static ptrdiff_t used_buckets(const deflate_state *s) {
+    return std::count_if(s->head, s->head + HASH_SIZE, [](Pos pos) { return pos != 0; });
+}
+
 /* Insertions at the end of the input can hash padding bytes past the last
- * input byte. Later input may replace those bytes, so such insertions must
- * mark the hash table unknown, forcing the next clear to zero every bucket
- * instead of only the buckets found by hashing the window. */
-TEST(deflate, past_end_hash_marks_head_unknown) {
+ * input byte. They set head_past_end: clearing still scans the window,
+ * padding included, but new input replacing the padding promotes it to
+ * head_unknown, forcing the next clear to zero every bucket. */
+TEST(deflate, past_end_hash_marks_head_past_end) {
     static const uint8_t input[] = "abcdabcdabcdabcdabcdabcdabcdab";
     static const uint8_t extra[] = "E";
     uint8_t out[256];
@@ -262,11 +268,36 @@ TEST(deflate, past_end_hash_marks_head_unknown) {
         strm.avail_out = sizeof(out);
         EXPECT_EQ(PREFIX(deflate)(&strm, Z_SYNC_FLUSH), Z_OK);
         deflate_state *state = (deflate_state *)strm.state;
-        EXPECT_EQ(state->head_unknown, 1u) << "level " << level;
-        EXPECT_EQ(PREFIX(deflateReset)(&strm), Z_OK);
+        EXPECT_EQ(state->head_past_end, 1u) << "level " << level;
         EXPECT_EQ(state->head_unknown, 0u) << "level " << level;
-        for (uint32_t i = 0; i < HASH_SIZE; i++)
-            EXPECT_EQ(state->head[i], 0) << "level " << level << " bucket " << i;
+        EXPECT_EQ(PREFIX(deflateReset)(&strm), Z_OK);
+        EXPECT_EQ(state->head_past_end, 0u) << "level " << level;
+        EXPECT_EQ(state->head_unknown, 0u) << "level " << level;
+        EXPECT_EQ(used_buckets(state), 0) << "level " << level;
+        EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
+    }
+
+    /* More input replaces the padding, promoting head_past_end to
+     * head_unknown. The reset must still leave the table empty. */
+    {
+        static const uint8_t more[] = "EFGHEFGHEFGHEFGHEFGHEFGHEFGHEFGHEFGHEFGHEFGHEFGHEFGHEFGHEFGH";
+        PREFIX3(stream) strm = {};
+        ASSERT_EQ(PREFIX(deflateInit2)(&strm, 2, Z_DEFLATED, MAX_WBITS, 8, Z_FILTERED), Z_OK);
+        strm.next_in = (z_const uint8_t *)input;
+        strm.avail_in = sizeof(input) - 1;
+        strm.next_out = out;
+        strm.avail_out = sizeof(out);
+        EXPECT_EQ(PREFIX(deflate)(&strm, Z_SYNC_FLUSH), Z_OK);
+        deflate_state *state = (deflate_state *)strm.state;
+        EXPECT_EQ(state->head_past_end, 1u);
+        strm.next_in = (z_const uint8_t *)more;
+        strm.avail_in = sizeof(more) - 1;
+        strm.next_out = out;
+        strm.avail_out = sizeof(out);
+        EXPECT_EQ(PREFIX(deflate)(&strm, Z_NO_FLUSH), Z_OK);
+        EXPECT_EQ(state->head_unknown, 1u);
+        EXPECT_EQ(PREFIX(deflateReset)(&strm), Z_OK);
+        EXPECT_EQ(used_buckets(state), 0);
         EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
     }
 
@@ -288,8 +319,7 @@ TEST(deflate, past_end_hash_marks_head_unknown) {
     EXPECT_EQ(PREFIX(deflate)(&strm, Z_NO_FLUSH), Z_OK);
     EXPECT_EQ(state->head_unknown, 1u);
     EXPECT_EQ(PREFIX(deflateReset)(&strm), Z_OK);
-    for (uint32_t i = 0; i < HASH_SIZE; i++)
-        EXPECT_EQ(state->head[i], 0) << "bucket " << i;
+    EXPECT_EQ(used_buckets(state), 0);
     EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
 }
 
@@ -313,8 +343,7 @@ TEST(deflate, reset_mid_stream) {
     deflate_state *state = (deflate_state *)strm.state;
     EXPECT_GT(state->lookahead, 0u);
     EXPECT_EQ(PREFIX(deflateReset)(&strm), Z_OK);
-    for (uint32_t i = 0; i < HASH_SIZE; i++)
-        EXPECT_EQ(state->head[i], 0) << "bucket " << i;
+    EXPECT_EQ(used_buckets(state), 0);
     EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
 }
 
@@ -338,8 +367,7 @@ TEST(deflate, reset_after_switch_to_rolling_hash) {
     EXPECT_EQ(state->lookahead, 0u);
     EXPECT_EQ(state->head_unknown, 0u);
     EXPECT_EQ(PREFIX(deflateReset)(&strm), Z_OK);
-    for (uint32_t i = 0; i < HASH_SIZE; i++)
-        EXPECT_EQ(state->head[i], 0) << "bucket " << i;
+    EXPECT_EQ(used_buckets(state), 0);
     EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
 }
 

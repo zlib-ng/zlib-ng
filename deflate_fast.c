@@ -79,12 +79,8 @@ Z_INTERNAL block_state deflate_fast(deflate_state *s, int flush) {
             if (LIKELY(s->lookahead >= WANT_MIN_MATCH)) {
                 insert_knuth_spread_static(s, window, s->strstart + 1, match_len - 1 , max_inserts);
             } else {
-                /* The inserted string can extend past the end of the input,
-                 * hashing padding bytes that later input may replace. Those
-                 * buckets cannot be found by hashing the window, so the next
-                 * hash clear must zero the whole table. */
                 if (s->lookahead < STD_MIN_MATCH)
-                    s->head_unknown = 1;
+                    s->head_past_end = 1; /* insertion hashes padding past the input */
                 insert_knuth(s, window, s->strstart + 2 - STD_MIN_MATCH + match_len);
                 /* If lookahead < WANT_MIN_MATCH, ins_h is garbage, but it does not
                  * matter since it will be recomputed at next deflate call.
