@@ -150,11 +150,19 @@ static const config configuration_table[10] = {
     memset((unsigned char *)s->head, 0, HASH_SIZE * sizeof(*s->head)); \
   } while (0)
 
+#define CLEAR_PREV(s) memset((s)->prev, 0, (s)->w_size * sizeof(*(s)->prev))
+
 /* Configurations that never read the hash table. When deflateParams() switches
  * to a configuration that does read it, it rebuilds the table from the window.
  */
 #define HASHLESS(level, strategy) \
     ((level) == 0 || (strategy) == Z_HUFFMAN_ONLY || (strategy) == Z_RLE)
+
+/* Only the match search of deflate_slow reads links of strings that were never inserted, so prev
+ * can stay uninitialized for every other configuration.
+ */
+#define NEEDS_CLEAR_PREV(level, strategy) \
+    (configuration_table[level].func == deflate_slow && !HASHLESS(level, strategy))
 
 
 #ifdef DEF_ALLOC_DEBUG
@@ -221,7 +229,7 @@ Z_INTERNAL deflate_allocs* alloc_deflate(PREFIX3(stream) *strm, int windowBits, 
     /* Add 64-1 or 4096-1 to allow window alignment, and round size of buffer up to multiple of 64 */
     int total_size = PAD_64(curr_size + (WINDOW_PAD_SIZE - 1));
 
-    /* Allocate buffer, align to 64-byte cacheline, and zerofill the resulting buffer */
+    /* Allocate buffer and align to 64-byte cacheline */
     char *original_buf = (char *)strm->zalloc(strm->opaque, 1, total_size);
     if (original_buf == NULL)
         return NULL;
@@ -240,8 +248,6 @@ Z_INTERNAL deflate_allocs* alloc_deflate(PREFIX3(stream) *strm, int windowBits, 
     alloc_bufs->head = (Pos *)HINT_ALIGNED_64(buff + head_pos);
     alloc_bufs->pending_buf = (unsigned char *)HINT_ALIGNED_64(buff + pending_pos);
     alloc_bufs->state = (deflate_state *)HINT_ALIGNED_16(buff + state_pos);
-
-    memset(alloc_bufs->prev, 0, prev_size);
 
     return alloc_bufs;
 }
@@ -391,6 +397,9 @@ int32_t ZNG_CONDEXPORT PREFIX(deflateInit2)(PREFIX3(stream) *strm, int32_t level
     s->strategy = strategy;
     s->block_open = 0;
     s->reproducible = 0;
+
+    if (NEEDS_CLEAR_PREV(level, strategy))
+        CLEAR_PREV(s);
 
     return PREFIX(deflateReset)(strm);
 }
@@ -678,6 +687,8 @@ int32_t Z_EXPORT PREFIX(deflateParams)(PREFIX3(stream) *strm, int32_t level, int
         s->ins_h = 0;
         s->insert = MIN(s->strstart, s->w_size);
     }
+    if (NEEDS_CLEAR_PREV(level, strategy) && !NEEDS_CLEAR_PREV(s->level, s->strategy))
+        CLEAR_PREV(s);
 
     if (s->level != level)
         lm_set_level(s, level);

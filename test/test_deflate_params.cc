@@ -367,3 +367,67 @@ TEST(deflate, params_to_slow_after_reset) {
         deflate_params_to_slow_after_reset(2, to_level);
     }
 }
+
+/* The opaque pointer holds the generator state, zero fills the memory with zeros. */
+static void *alloc_filled(void *opaque, unsigned items, unsigned size) {
+    uint32_t r = *(uint32_t *)opaque;
+    size_t len = (size_t)items * size;
+    uint8_t *buf = (uint8_t *)malloc(len);
+    if (buf != NULL) {
+        for (size_t i = 0; i < len; i++) {
+            if (r != 0)
+                r = r * 1664525u + 1013904223u;
+            buf[i] = (uint8_t)(r >> 24);
+        }
+    }
+    return buf;
+}
+
+static void free_filled(void *opaque, void *ptr) {
+    Z_UNUSED(opaque);
+    free(ptr);
+}
+
+/* Strings at the end of a flush are too short to insert, so matches across many small flushes look
+ * at links that were never written. */
+static std::vector<uint8_t> deflate_params_flushes(uint32_t fill, int from_level, int to_level) {
+    const uint32_t total = 32 * 1024, chunk = 61;
+    std::vector<uint8_t> input(total), out(total * 2);
+    uint32_t r = 1;
+    for (uint32_t i = 0; i < total; i++) {
+        r = r * 1664525u + 1013904223u;
+        input[i] = (uint8_t)("abcd"[r >> 30]);
+    }
+
+    PREFIX3(stream) strm;
+    memset(&strm, 0, sizeof(strm));
+    strm.zalloc = alloc_filled;
+    strm.zfree = free_filled;
+    strm.opaque = &fill;
+    EXPECT_EQ(PREFIX(deflateInit)(&strm, from_level), Z_OK);
+    strm.next_out = out.data();
+    strm.avail_out = (uint32_t)out.size();
+
+    for (uint32_t pos = 0; pos < total; pos += chunk) {
+        strm.next_in = input.data() + pos;
+        strm.avail_in = MIN(chunk, total - pos);
+        EXPECT_EQ(PREFIX(deflate)(&strm, Z_SYNC_FLUSH), Z_OK);
+        if (pos == 0) {
+            EXPECT_EQ(PREFIX(deflateParams)(&strm, to_level, Z_DEFAULT_STRATEGY), Z_OK);
+        }
+    }
+    EXPECT_EQ(PREFIX(deflate)(&strm, Z_FINISH), Z_STREAM_END);
+    out.resize((size_t)strm.total_out);
+    EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
+    return out;
+}
+
+TEST(deflate, params_ignores_uninitialized_memory) {
+    for (int from_level : {1, 6, 9}) {
+        for (int to_level : {6, 9}) {
+            SCOPED_TRACE(testing::Message() << "level " << from_level << " to " << to_level);
+            EXPECT_TRUE(deflate_params_flushes(0, from_level, to_level) ==
+                        deflate_params_flushes(1, from_level, to_level));
+        }
+    }
+}
