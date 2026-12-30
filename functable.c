@@ -341,6 +341,10 @@ static int init_functable(void) {
     if (cf.power.has_altivec)
 #  endif
     {
+#  ifdef CRC32_CHORBA_VMX_FALLBACK
+        ft.crc32 = &crc32_chorba_vmx;
+        ft.crc32_copy = &crc32_copy_chorba_vmx;
+#  endif
         ft.adler32 = &adler32_vmx;
         ft.adler32_copy = &adler32_copy_vmx;
         ft.slide_hash = &slide_hash_vmx;

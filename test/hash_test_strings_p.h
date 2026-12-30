@@ -356,6 +356,13 @@ static const hash_test hash_tests[] = {
     "h{bcmdC+a;t+Cf{6Y_dFq-{X4Yu&7uNfVDh?q&_u.UWJU],-GiH7ADzb7-V.Q%4=+v!$L9W+T=bP]$_:]Vyg}A.ygD.r;h-D]m%&"
     "h{bcmdC+a;t+Cf{6Y_dFq-{X4Yu&7uNfVDh?q&_u.UWJU],-GiH7ADzb7-V.Q%4=+v!$L9W+T=bP]$_:]Vyg}A.ygD.r;h-D]m%&"
     "h{bcmdC+a;t+Cf{6Y_dFq-{X4Yu&7uNfVDh?q&_u.UWJU],-GiH7ADzb7-V.Q%4=+v!$L9W+T=bP]$_:]Vyg}A.ygD.r;h-D]m%&", 0x0, 0xc3ab8aa, 0xc45aef77, 0x888afa5b},
+  {605, big_test, 0x1, 0x97f60fc6, 0x0, 0xf6b5d31d},
+  {606, big_test, 0x1, 0xa8191023, 0x0, 0xa4281bce},
+  {607, big_test, 0x1, 0xb89a1081, 0x0, 0x22a954d2},
+  {608, big_test, 0x1, 0xc97a10e0, 0x0, 0x4129b944},
+  {609, big_test, 0x1, 0xdaba1140, 0x0, 0xee4022e5},
+  {610, big_test, 0x1, 0xec5b11a1, 0x0, 0x3839e896},
+  {611, big_test, 0x1, 0xfe5e1203, 0x0, 0x68eae060},
   {5552, (const uint8_t *)long_string, 0x7712aa45, 0x7dc51be2, 0x0, 0x426fa73b},
   {32768, big_test, 0x0, 0xbfcdc3b1, 0x0, 0x217726b2},
   {16384, big_test, 0x0, 0x186ae1d1, 0x0, 0xe81722f0},

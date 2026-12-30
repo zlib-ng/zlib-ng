@@ -85,6 +85,9 @@ TEST_CRC32(braid, crc32_braid, 1)
 #ifdef CRC32_CHORBA_FALLBACK
 TEST_CRC32(chorba_c, crc32_chorba, 1)
 #endif
+#if defined(CRC32_CHORBA_VMX_FALLBACK) && !defined(DISABLE_RUNTIME_CPU_DETECTION)
+TEST_CRC32(chorba_vmx, crc32_chorba_vmx, test_cpu_features.power.has_altivec)
+#endif
 
 #ifdef DISABLE_RUNTIME_CPU_DETECTION
 TEST_CRC32(native, native_crc32, 1)

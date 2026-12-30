@@ -47,6 +47,38 @@ TEST_CRC32_COPY(braid, crc32_copy_braid, 1)
 #ifdef CRC32_CHORBA_FALLBACK
 TEST_CRC32_COPY(chorba, crc32_copy_chorba, 1)
 #endif
+#if defined(CRC32_CHORBA_VMX_FALLBACK) && !defined(DISABLE_RUNTIME_CPU_DETECTION)
+TEST_CRC32_COPY(chorba_vmx, crc32_copy_chorba_vmx, test_cpu_features.power.has_altivec)
+
+/* Exercise alignment peeling, the minimum fold length, and the 32 KiB window. */
+TEST(crc32_copy, chorba_vmx_boundaries) {
+    if (!test_cpu_features.power.has_altivec)
+        GTEST_SKIP();
+
+    ALIGNED_(16) uint8_t input[32769 + 15];
+    uint8_t output[32769];
+    uint32_t seed = 0x12345678;
+    for (size_t idx = 0; idx < sizeof(input); idx++) {
+        seed = seed * 1664525U + 1013904223U;
+        input[idx] = (uint8_t)(seed >> 24);
+    }
+
+    for (size_t offset = 0; offset < 16; offset++) {
+        const uint8_t *src = input + offset;
+        size_t prefix = ALIGN_DIFF(src, 16);
+        const size_t lengths[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                                  607, 608, 609, 607 + prefix, 608 + prefix, 609 + prefix,
+                                  8191, 8192, 8193, 8207 + prefix, 8208 + prefix,
+                                  8209 + prefix, 32767, 32768, 32769};
+        for (size_t len : lengths) {
+            uint32_t expected = crc32_braid(seed, src, len);
+            EXPECT_EQ(expected, crc32_chorba_vmx(seed, src, len));
+            EXPECT_EQ(expected, crc32_copy_chorba_vmx(seed, output, src, len));
+            EXPECT_EQ(0, memcmp(src, output, len));
+        }
+    }
+}
+#endif
 
 #ifdef DISABLE_RUNTIME_CPU_DETECTION
     // Native test

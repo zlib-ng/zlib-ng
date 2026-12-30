@@ -543,6 +543,23 @@ macro(check_ppc_intrinsics)
         }"
         HAVE_VMX
     )
+    if(HAVE_VMX AND HAVE_ALTIVEC)
+        check_c_source_compiles([=[
+            #include <altivec.h>
+            int main(int argc, char **argv) {
+                vector unsigned int data[2] = {0}, value;
+                int offset = (argc & 1) * 16;
+                (void)argv;
+                __asm__("lvx %0,%1,%2" : "=v"(value)
+                        : "b"(data), "r"(offset), "v"(data[0]), "v"(data[1]),
+                          "m"(*(const unsigned char (*)[offset + 16])data));
+                return (int)value[0];
+            }
+        ]=] HAVE_VMX_INLINE_ASM)
+        if(HAVE_VMX_INLINE_ASM)
+            set(PPCFLAGS "${PPCFLAGS} -DHAVE_VMX_INLINE_ASM")
+        endif()
+    endif()
     set(CMAKE_REQUIRED_FLAGS)
 endmacro()
 
