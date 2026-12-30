@@ -614,6 +614,14 @@ int32_t Z_EXPORT PREFIX(deflatePrime)(PREFIX3(stream) *strm, int32_t bits, int32
         s->sym_buf < s->pending_buf + s->pending + ((s->bi_valid + bits) >> 3))
         return Z_BUF_ERROR;
 
+    /* Those bytes go in at pending_buf + pending, so pending output that deflate()
+       could only write out in part has to be moved back to the start of the buffer
+       first. Otherwise the inserted bits land on top of it. */
+    if (s->pending_out != s->pending_buf) {
+        memmove(s->pending_buf, s->pending_out, s->pending);
+        s->pending_out = s->pending_buf;
+    }
+
     do {
         put = BIT_BUF_SIZE - s->bi_valid;
         put = MIN(put, bits);
