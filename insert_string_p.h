@@ -256,13 +256,12 @@ Z_FORCEINLINE static void insert_knuth_batch_head_static(deflate_state *const s,
     }
 }
 
-Z_FORCEINLINE static void insert_roll_batch_static(deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count) {
+Z_FORCEINLINE static void insert_roll_batch_links(deflate_state *const s, unsigned char *window, uint32_t str,
+                                                  uint32_t count, const int second_link) {
     /* Local pointers to avoid indirection */
     Pos *headp = s->head;
     Pos *prevp = s->prev;
-#if HAVE_ROLL_PREV2
     Pos *prev2p = ROLL_PREV2(s);
-#endif
     const unsigned int w_mask = W_MASK(s);
     uint32_t end = str + count;
 
@@ -279,13 +278,16 @@ Z_FORCEINLINE static void insert_roll_batch_static(deflate_state *const s, unsig
             head = headp[h];
             if (LIKELY(head != str)) {
                 prevp[str & w_mask] = (Pos)head;
-#if HAVE_ROLL_PREV2
-                prev2p[str & w_mask] = prevp[head & w_mask];
-#endif
+                if (second_link)
+                    prev2p[str & w_mask] = prevp[head & w_mask];
                 headp[h] = (Pos)str;
             }
         }
     }
+}
+
+Z_FORCEINLINE static void insert_roll_batch_static(deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count) {
+    insert_roll_batch_links(s, window, str, count, HAVE_ROLL_PREV2);
 }
 
 /* ===========================================================================
@@ -312,14 +314,6 @@ Z_FORCEINLINE static void insert_knuth_batch_tail_static(deflate_state *const s,
 
     insert_skip(s, str, skip);
     insert_knuth_batch_static(s, window, str + skip, tail);
-}
-
-Z_FORCEINLINE static void insert_roll_batch_tail_static(deflate_state *const s, unsigned char *window, uint32_t str,
-                                                        uint32_t count, uint32_t tail) {
-    uint32_t skip = count - tail;
-
-    insert_skip(s, str, skip);
-    insert_roll_batch_static(s, window, str + skip, tail);
 }
 
 #endif

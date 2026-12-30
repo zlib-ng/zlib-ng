@@ -120,7 +120,7 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
                 if (LIKELY(tail_cnt >= insert_cnt))
                     insert_batch(s, window, s->strstart + 1, insert_cnt);
                 else if (level >= MIN_ROLL_LEVEL)
-                    insert_roll_batch_tail_static(s, window, s->strstart + 1, insert_cnt, tail_cnt);
+                    insert_roll_batch_tail(s, window, s->strstart + 1, insert_cnt, tail_cnt, match_dist);
                 else
                     insert_knuth_batch_tail_static(s, window, s->strstart + 1, insert_cnt, tail_cnt);
             }
