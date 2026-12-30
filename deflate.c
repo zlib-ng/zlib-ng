@@ -675,7 +675,6 @@ int32_t Z_EXPORT PREFIX(deflateParams)(PREFIX3(stream) *strm, int32_t level, int
     /* Rebuild the hash chains when fill_window is called. */
     if (stale_chain && !hashless) {
         CLEAR_HASH(s);
-        s->ins_h = 0;
         s->insert = MIN(s->strstart, s->w_size);
     }
 
@@ -1240,7 +1239,6 @@ static void lm_init(deflate_state *s) {
     s->prev_length = 0;
     s->match_available = 0;
     s->match_start = 0;
-    s->ins_h = 0;
 }
 
 /* ===========================================================================
@@ -1315,12 +1313,10 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
         n = read_buf(strm, window + s->strstart + s->lookahead, more);
         s->lookahead += n;
 
-        /* Initialize the hash value now that we have some input: */
+        /* Insert the strings left over from the previous input: */
         if (!HASHLESS(level, s->strategy) && s->lookahead + s->insert >= STD_MIN_MATCH) {
             unsigned int str = s->strstart - s->insert;
-            if (UNLIKELY(level >= MIN_ROLL_LEVEL)) {
-                s->ins_h = update_hash_roll(window[str], window[str+1]);
-            } else if (str >= 1) {
+            if (level < MIN_ROLL_LEVEL && str >= 1) {
                 if (HAVE_QUICK_STRATEGY && level == 1)
                     insert_knuth_head(s, window, str + 2 - STD_MIN_MATCH);
                 else
@@ -1335,9 +1331,6 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
                 s->insert -= count;
             }
         }
-        /* If the whole input has less than STD_MIN_MATCH bytes, ins_h is garbage,
-         * but this is not important since only literal bytes will be emitted.
-         */
     } while (s->lookahead < MIN_LOOKAHEAD && strm->avail_in != 0);
 
     /* If the WIN_INIT bytes after the end of the current data have never been

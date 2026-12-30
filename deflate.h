@@ -223,8 +223,6 @@ struct ALIGNED_(64) internal_state {
 
     Pos *head; /* Heads of the hash chains or 0. */
 
-    uint32_t ins_h; /* hash index of string to be inserted */
-
     unsigned int match_length;       /* length of best match */
     int          match_available;    /* set if previous match exists */
     uint32_t     prev_match;         /* previous match (used by deflate_slow) */

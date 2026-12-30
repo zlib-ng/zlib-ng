@@ -20,6 +20,8 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
     unsigned char *window = s->window;
     int bflush;              /* set if current block must be flushed */
     int level = s->level;
+    /* Level 9 hashes one string ahead, this is the hash of the string at strstart. */
+    uint32_t next_hash = level >= MIN_ROLL_LEVEL ? hash_roll(window, s->strstart) : 0;
 
     /* Matches this long or shorter are discarded. Z_FILTERED ignores lengths up to 5, other
      * strategies discard nothing. */
@@ -41,6 +43,8 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
             }
             if (UNLIKELY(s->lookahead == 0))
                 break; /* flush the current block */
+            if (level >= MIN_ROLL_LEVEL)
+                next_hash = hash_roll(window, s->strstart);
         }
 
         /* Insert the string window[strstart .. strstart+2] in the
@@ -49,7 +53,7 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
         uint32_t hash_head = 0;
         if (LIKELY(s->lookahead >= WANT_MIN_MATCH)) {
             if (level >= MIN_ROLL_LEVEL)
-                hash_head = insert_roll(s, window, s->strstart);
+                hash_head = insert_roll(s, window, s->strstart, &next_hash);
             else
                 hash_head = insert_knuth(s, window, s->strstart);
         }
@@ -123,6 +127,8 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
             s->prev_length = 0;
             s->match_available = 0;
             s->strstart += mov_fwd + 1;
+            if (level >= MIN_ROLL_LEVEL)
+                next_hash = hash_roll(window, s->strstart);
 
             if (UNLIKELY(bflush))
                 FLUSH_BLOCK(s, window, 0);

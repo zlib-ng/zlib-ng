@@ -113,20 +113,19 @@ Z_INTERNAL uint32_t LONGEST_MATCH(deflate_state *const s, uint32_t cur_match) {
          * yet inserted into the hash table.
          */
 #  ifdef LONGEST_MATCH_SLOW_ROLL
-        uint32_t hash;
-        uint32_t pos;
+        /* Position in the high half and offset in the low half, so one minimum updates both. */
+        uint32_t farthest = cur_match << 16;
 
-        hash = update_hash_roll(0, scan[1]);
-        hash = update_hash_roll(hash, scan[2]);
-
-        for (uint32_t i = 3; i <= best_len; i++) {
-            hash = update_hash_roll(hash, scan[i]);
-            pos = head[hash];
-            if (UNLIKELY(pos < cur_match)) {
-                match_offset = i - 2;
-                cur_match = pos;
-            }
+        for (uint32_t i = 1; i + (STD_MIN_MATCH - 1) <= best_len; i++) {
+            uint32_t val = Z_U32_FROM_LE(zng_memread_4(scan + i));
+            uint32_t hash;
+            UPDATE_HASH_KNUTH3(hash, val);
+            uint32_t pos = head[hash];
+            farthest = MIN(farthest, (pos << 16) | i);
+            Z_TOUCH(farthest);  /* most loops are too short to vectorize */
         }
+        cur_match = farthest >> 16;
+        match_offset = farthest & 0xffff;
 #  else /* 4-byte Knuth hash, fresh lookup per offset */
         for (uint32_t i = 1; i + (WANT_MIN_MATCH - 1) <= best_len; i++) {
             uint32_t val = Z_U32_FROM_LE(zng_memread_4(scan + i));
@@ -267,14 +266,13 @@ short_match_accept:
 
                 /* Try hash head at a window covering the tail of the current
                  * match to find chains that extend farther back. The window
-                 * width differs per variant: 3 bytes for rolling, 4 for Knuth.
+                 * width differs per variant: 3 bytes at level 9, 4 otherwise.
                  */
 #  ifdef LONGEST_MATCH_SLOW_ROLL
                 scan_endstr = scan + len - (STD_MIN_MATCH-1);
 
-                hash = update_hash_roll(0, scan_endstr[0]);
-                hash = update_hash_roll(hash, scan_endstr[1]);
-                hash = update_hash_roll(hash, scan_endstr[2]);
+                uint32_t val = Z_U32_FROM_LE(zng_memread_4(scan_endstr));
+                UPDATE_HASH_KNUTH3(hash, val);
 
                 pos = head[hash];
                 if (UNLIKELY(pos < cur_match)) {

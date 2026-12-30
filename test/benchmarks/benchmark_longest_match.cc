@@ -123,12 +123,6 @@ public:
         memset(s->window + LM_FILL + STD_MAX_MATCH, 0,
                LM_WINDOW_SIZE - (LM_FILL + STD_MAX_MATCH));
 
-        /* Prime the rolling hash from the first two bytes, as deflate_slow
-         * does when it first sees input. */
-        if (variant == LM_SLOW_ROLL)
-            s->ins_h = update_hash_roll(s->window[0], s->window[1]);
-
-
         /* Fill the hash table with the batch inserters, which perform the
          * same per-position updates as a sequential pass. After the full
          * insertion, prev[p & W_MASK] still holds the chain head that
