@@ -201,6 +201,7 @@ if(WITH_GTEST)
 
             list(APPEND TEST_SRCS
                 test_deflate_deterministic.cc # deterministic output after deflateReset
+                test_deflate_fill_window.cc   # fill_window() hash chain links
                 test_inflate_long_codes.cc    # MAX_LEN_ROOT_BITS, etc
                 test_inflate_sync.cc          # expects a certain compressed block layout
                 test_version.cc               # expects a fixed version string
