@@ -60,6 +60,7 @@ set(BENCH_INTERNAL_SRCS
     benchmark_adler32.cc
     benchmark_adler32_copy.cc
     benchmark_chunkmemset.cc
+    benchmark_combine.cc
     benchmark_compare256.cc
     benchmark_compare256_rle.cc
     benchmark_crc32.cc
