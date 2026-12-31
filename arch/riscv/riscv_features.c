@@ -15,6 +15,12 @@
 #  include <asm/hwprobe.h>
 #  include <sys/syscall.h> /* For __NR_riscv_hwprobe */
 #  include <unistd.h> /* For syscall() */
+#  ifndef __NR_riscv_hwprobe
+#    define __NR_riscv_hwprobe 258
+#  endif
+#  ifndef RISCV_HWPROBE_EXT_ZBC
+#    define RISCV_HWPROBE_EXT_ZBC (1 << 7)
+#  endif
 #endif
 
 #define ISA_V_HWCAP (1 << ('v' - 'a'))
@@ -50,6 +56,7 @@ static int riscv_check_features_runtime_hwprobe(struct riscv_cpu_features *featu
 
     return 1;
 #else
+    Z_UNUSED(features);
     return 0;
 #endif
 }
