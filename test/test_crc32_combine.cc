@@ -30,30 +30,56 @@ TEST(crc32, combine_gen_op) {
     }
 }
 
+/* crc32_combine() and crc32_combine_gen() with the widest offset type of this build. */
+#if !defined(ZLIB_COMPAT)
+typedef z_off64_t combine_off_t;
+#  define COMBINE_CRC32 PREFIX(crc32_combine)
+#  define COMBINE_GEN   PREFIX(crc32_combine_gen)
+#elif defined(Z_LARGE64)
+typedef z_off64_t combine_off_t;
+#  define COMBINE_CRC32 PREFIX4(crc32_combine)
+#  define COMBINE_GEN   PREFIX4(crc32_combine_gen)
+#elif defined(Z_WANT64)
+typedef z_off_t combine_off_t;
+#  define COMBINE_CRC32 PREFIX4(crc32_combine)
+#  define COMBINE_GEN   PREFIX4(crc32_combine_gen)
+#else
+typedef z_off_t combine_off_t;
+#  define COMBINE_CRC32 PREFIX(crc32_combine)
+#  define COMBINE_GEN   PREFIX(crc32_combine_gen)
+#endif
+
 /* x2nmodp() skips trailing zero bits and seeds from the first set bit: verify powers of 2
- * across the 64-bit range, INT64_MAX, and associativity across multi-bit lengths. */
+ * across the offset type's range, INT64_MAX, and associativity across multi-bit lengths. */
 TEST(crc32, combine_pow2_and_large_len) {
     const uint32_t c1 = 0x12345678u;
     const uint32_t c2 = 0x9abcdef0u;
     const uint32_t c3 = 0x0fedcba9u;
 
-    EXPECT_EQ(PREFIX4(crc32_combine)(c1, c2, 0), c1 ^ c2);
-    EXPECT_EQ(PREFIX4(crc32_combine_gen)(0), 0x80000000u);
+    EXPECT_EQ(COMBINE_CRC32(c1, c2, 0), c1 ^ c2);
+    EXPECT_EQ(COMBINE_GEN(0), 0x80000000u);
 
-    for (int shift = 0; shift < 62; shift++) {
-        z_off64_t half = (z_off64_t)1 << shift;
-        z_off64_t full = half + half;
-        uint32_t step = PREFIX4(crc32_combine)(PREFIX4(crc32_combine)(c1, 0u, half), 0u, half);
-        EXPECT_EQ(step, PREFIX4(crc32_combine)(c1, 0u, full));
-        EXPECT_EQ(PREFIX4(crc32_combine_op)(c1, c2, PREFIX4(crc32_combine_gen)(full)),
-                  PREFIX4(crc32_combine)(c1, c2, full));
+    // half + half must fit in combine_off_t (signed 32-bit allows shifts 0..29).
+    const int max_shift = (sizeof(combine_off_t) < sizeof(int64_t)) ? 30 : 62;
+    for (int shift = 0; shift < max_shift; shift++) {
+        combine_off_t half = (combine_off_t)1 << shift;
+        combine_off_t full = half + half;
+        uint32_t step = COMBINE_CRC32(COMBINE_CRC32(c1, 0u, half), 0u, half);
+        EXPECT_EQ(step, COMBINE_CRC32(c1, 0u, full));
+        EXPECT_EQ(PREFIX(crc32_combine_op)(c1, c2, COMBINE_GEN(full)),
+                  COMBINE_CRC32(c1, c2, full));
     }
 
-    const z_off64_t big = (z_off64_t)0x7fffffffffffffffLL;
-    EXPECT_EQ(PREFIX4(crc32_combine_op)(c1, c2, PREFIX4(crc32_combine_gen)(big)),
-              PREFIX4(crc32_combine)(c1, c2, big));
-    const z_off64_t l2 = ((z_off64_t)1 << 40) + 12345;
-    const z_off64_t l3 = ((z_off64_t)1 << 33) + 67890;
-    EXPECT_EQ(PREFIX4(crc32_combine)(PREFIX4(crc32_combine)(c1, c2, l2), c3, l3),
-              PREFIX4(crc32_combine)(c1, PREFIX4(crc32_combine)(c2, c3, l3), l2 + l3));
+    if (sizeof(combine_off_t) < sizeof(int64_t)) {
+        GTEST_SKIP() << "combine_off_t is narrower than 64 bits";
+    }
+
+    auto to_off = [](int64_t v) { return static_cast<combine_off_t>(v); };
+    const combine_off_t big = to_off(INT64_MAX);
+    EXPECT_EQ(PREFIX(crc32_combine_op)(c1, c2, COMBINE_GEN(big)),
+              COMBINE_CRC32(c1, c2, big));
+    const combine_off_t l2 = to_off(((int64_t)1 << 40) + 12345);
+    const combine_off_t l3 = to_off(((int64_t)1 << 33) + 67890);
+    EXPECT_EQ(COMBINE_CRC32(COMBINE_CRC32(c1, c2, l2), c3, l3),
+              COMBINE_CRC32(c1, COMBINE_CRC32(c2, c3, l3), l2 + l3));
 }
