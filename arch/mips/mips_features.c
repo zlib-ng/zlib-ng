@@ -11,16 +11,23 @@
 #ifdef HAVE_SYS_AUXV_H
 #  include <sys/auxv.h>
 #endif
+#ifdef HAVE_ASM_HWCAP_H
+#  include <asm/hwcap.h>
+#endif
 
-#include <asm/hwcap.h>
+#ifndef HWCAP_MIPS_MSA
+#  define HWCAP_MIPS_MSA (1 << 1)
+#endif
 
 void Z_INTERNAL mips_check_features(struct mips_cpu_features *features) {
-#ifdef MIPS_MSA
+#ifdef HAVE_SYS_AUXV_H
     unsigned long hwcap;
     hwcap = getauxval(AT_HWCAP);
 
     if (hwcap & HWCAP_MIPS_MSA)
         features->has_msa = 1;
+#else
+    Z_UNUSED(features);
 #endif
 }
 

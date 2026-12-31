@@ -31,11 +31,15 @@
  */
 
 void Z_INTERNAL loongarch_check_features(struct loongarch_cpu_features *features) {
+#ifdef HAVE_SYS_AUXV_H
     unsigned long hwcap = getauxval(AT_HWCAP);
 
     features->has_crc = (hwcap & HWCAP_LOONGARCH_CRC32) != 0;
     features->has_lsx = (hwcap & HWCAP_LOONGARCH_LSX) != 0;
     features->has_lasx = (hwcap & HWCAP_LOONGARCH_LASX) != 0;
+#else
+    Z_UNUSED(features);
+#endif
 }
 
 #endif
