@@ -1634,8 +1634,14 @@ EOF
 check_arm_hwcap() {
     if test $HAVE_SYS_AUXV_H -eq 1; then
         case "${ARCH}" in
-            aarch64*) check_hwcap_define HWCAP_CRC32 ;;
-            *)        check_hwcap_define HWCAP2_CRC32 ;;
+            aarch64*)
+                for name in PMULL CRC32 CPUID SHA3 ASIMDDP; do
+                    check_hwcap_define HWCAP_$name
+                done
+            ;;
+            *)
+                check_hwcap_define HWCAP2_CRC32
+            ;;
         esac
     fi
 }
@@ -2171,6 +2177,7 @@ EOF
         fi
 
         if test $without_optimizations -eq 0; then
+            check_arm_hwcap
             CFLAGS="${CFLAGS} -DARM_FEATURES"
             SFLAGS="${SFLAGS} -DARM_FEATURES"
             ARCH_STATIC_OBJS="${ARCH_STATIC_OBJS} arm_features.o"
@@ -2233,7 +2240,6 @@ EOF
             fi
 
             if test $buildarmv8 -eq 1; then
-                check_arm_hwcap
                 check_armv8_intrinsics
 
                 if test $HAVE_ARMV8_INTRIN -eq 1 || test $HAVE_ARMV8_INLINE_ASM -eq 1; then
