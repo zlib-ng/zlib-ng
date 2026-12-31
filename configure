@@ -934,7 +934,9 @@ if try $CC $CFLAGS -o $test $test.c $LDSHAREDLIBC; then
   echo "Checking for getauxval() or elf_aux_info() in sys/auxv.h... Yes." | tee -a configure.log
   CFLAGS="${CFLAGS} -DHAVE_SYS_AUXV_H"
   SFLAGS="${SFLAGS} -DHAVE_SYS_AUXV_H"
+  HAVE_SYS_AUXV_H=1
 else
+  HAVE_SYS_AUXV_H=0
   echo "Checking for getauxval() or elf_aux_info() in sys/auxv.h... No." | tee -a configure.log
 fi
 
@@ -1605,6 +1607,39 @@ EOF
     fi
 }
 
+check_hwcap_define() {
+    # Check whether the headers have the hwcap define, the *_features.c files add the ones that are missing
+    cat > $test.c << EOF
+#include <sys/auxv.h>
+#ifdef HAVE_ASM_HWCAP_H
+#include <asm/hwcap.h>
+#endif
+#ifdef __FreeBSD__
+#include <machine/cpu.h>
+#endif
+#ifndef $1
+#error $1 not defined
+#endif
+int main(void) { return 0; }
+EOF
+    if try $CC -c $CFLAGS $test.c; then
+        echo "Checking for $1 ... Yes." | tee -a configure.log
+    elif test $HAVE_SYS_AUXV_H -eq 1; then
+        echo "WARNING: $1 not present in sys/auxv.h; defining it as a fallback for runtime detection." | tee -a configure.log
+    else
+        echo "$1 not present in sys/auxv.h; cannot detect support at runtime." | tee -a configure.log
+    fi
+}
+
+check_arm_hwcap() {
+    if test $HAVE_SYS_AUXV_H -eq 1; then
+        case "${ARCH}" in
+            aarch64*) check_hwcap_define HWCAP_CRC32 ;;
+            *)        check_hwcap_define HWCAP2_CRC32 ;;
+        esac
+    fi
+}
+
 check_ppc_intrinsics() {
         cat > $test.c << EOF
 #include <altivec.h>
@@ -2198,6 +2233,7 @@ EOF
             fi
 
             if test $buildarmv8 -eq 1; then
+                check_arm_hwcap
                 check_armv8_intrinsics
 
                 if test $HAVE_ARMV8_INTRIN -eq 1 || test $HAVE_ARMV8_INLINE_ASM -eq 1; then
@@ -2276,6 +2312,15 @@ EOF
 
         if test $without_optimizations -eq 0; then
 
+            if test $buildaltivec -eq 1; then
+                check_hwcap_define PPC_FEATURE_HAS_ALTIVEC
+            fi
+            if test $buildpower8 -eq 1; then
+                check_hwcap_define PPC_FEATURE2_ARCH_2_07
+            fi
+            if test $buildpower9 -eq 1; then
+                check_hwcap_define PPC_FEATURE2_ARCH_3_00
+            fi
             check_ppc_intrinsics
             check_power8_intrinsics
             check_power9_intrinsics
@@ -2373,6 +2418,7 @@ EOF
 
         if test $without_optimizations -eq 0; then
             if test $builds390vx -eq 1; then
+                check_hwcap_define HWCAP_S390_VXRS
                 CFLAGS="${CFLAGS} -DS390_FEATURES"
                 SFLAGS="${SFLAGS} -DS390_FEATURES"
                 ARCH_STATIC_OBJS="${ARCH_STATIC_OBJS} s390_features.o"
