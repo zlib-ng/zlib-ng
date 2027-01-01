@@ -158,3 +158,30 @@ TEST(gzip, setparams_small_output_buffer) {
     EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
 #endif
 }
+
+TEST(gzip, setparams_after_finish) {
+#ifdef NO_GZCOMPRESS
+    fprintf(stderr, "NO_GZCOMPRESS -- gz* functions cannot compress\n");
+    GTEST_SKIP();
+#else
+    const char *first = "first member";
+    const char *second = "second member";
+    std::vector<uint8_t> output(64);
+
+    gzFile file = PREFIX(gzopen)(TESTFILE, "wb1");
+    ASSERT_TRUE(file != NULL);
+    EXPECT_EQ(PREFIX(gzwrite)(file, first, (unsigned)strlen(first)), (int)strlen(first));
+    EXPECT_EQ(PREFIX(gzflush)(file, Z_FINISH), Z_OK);
+    EXPECT_EQ(PREFIX(gzsetparams)(file, 9, Z_DEFAULT_STRATEGY), Z_OK);
+    EXPECT_EQ(PREFIX(gzwrite)(file, second, (unsigned)strlen(second)), (int)strlen(second));
+    ASSERT_EQ(PREFIX(gzclose)(file), Z_OK);
+
+    file = PREFIX(gzopen)(TESTFILE, "rb");
+    ASSERT_TRUE(file != NULL);
+    EXPECT_EQ(PREFIX(gzread)(file, output.data(), (unsigned)output.size()),
+              (int)(strlen(first) + strlen(second)));
+    EXPECT_EQ(memcmp(output.data(), first, strlen(first)), 0);
+    EXPECT_EQ(memcmp(output.data() + strlen(first), second, strlen(second)), 0);
+    EXPECT_EQ(PREFIX(gzclose)(file), Z_OK);
+#endif
+}
