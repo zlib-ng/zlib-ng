@@ -1318,7 +1318,7 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
             if (UNLIKELY(level >= MIN_ROLL_LEVEL)) {
                 s->ins_h = update_hash_roll(window[str], window[str+1]);
             } else if (str >= 1 && s->insert > 0) {
-                /* Only insert strstart - 1 when the previous block left it unhashed. */
+                /* Only insert str - 1 when there are pending positions to insert. */
                 if (HAVE_QUICK_STRATEGY && level == 1)
                     insert_knuth_head(s, window, str + 2 - STD_MIN_MATCH);
                 else
