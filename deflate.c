@@ -1325,8 +1325,14 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
                     insert_knuth(s, window, str + 2 - STD_MIN_MATCH);
             }
             unsigned int count = s->insert;
-            if (UNLIKELY(s->lookahead == 1)) {
-                count -= 1;
+            if (UNLIKELY(level >= MIN_ROLL_LEVEL)) {
+                if (UNLIKELY(s->lookahead == 1))
+                    count -= 1;
+            } else {
+                /* Knuth positions hash four bytes, so keep the last pending
+                 * positions back until their fourth byte has arrived. */
+                unsigned int pending = s->lookahead >= STD_MIN_MATCH ? 0 : STD_MIN_MATCH - s->lookahead;
+                count = count > pending ? count - pending : 0;
             }
             if (count > 0) {
                 insert_batch(s, window, str, count);

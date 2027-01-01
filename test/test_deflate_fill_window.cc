@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "deflate.h"
+#include "insert_string_p.h"
 
 #include <gtest/gtest.h>
 
@@ -79,4 +80,44 @@ TEST(deflate, fill_window_no_forward_prev_link) {
     EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
     free(input);
     free(output);
+}
+
+/* A position hashed by a refill must be findable under the hash of its four
+ * bytes, even when the refill that inserted it had no fourth byte yet. */
+TEST(deflate, fill_window_knuth_position_waits_for_fourth_byte) {
+    PREFIX3(stream) strm;
+    unsigned char out[1 << 16];
+
+    memset(&strm, 0, sizeof(strm));
+    ASSERT_EQ(PREFIX(deflateInit)(&strm, 6), Z_OK);
+    deflate_state *s = (deflate_state *)strm.state;
+
+    strm.next_in = (z_const unsigned char *)"Xabc";
+    strm.avail_in = 4;
+    strm.next_out = out;
+    strm.avail_out = sizeof(out);
+    ASSERT_EQ(PREFIX(deflate)(&strm, Z_SYNC_FLUSH), Z_OK);
+    ASSERT_EQ(s->insert, 2u);
+
+    strm.next_in = (z_const unsigned char *)"de";
+    strm.avail_in = 2;
+    ASSERT_EQ(PREFIX(deflate)(&strm, Z_NO_FLUSH), Z_OK);
+    ASSERT_EQ(s->insert, 1u);
+
+    strm.next_in = (z_const unsigned char *)"f";
+    strm.avail_in = 1;
+    ASSERT_EQ(PREFIX(deflate)(&strm, Z_NO_FLUSH), Z_OK);
+
+    /* Position 3 now holds the four bytes "cdef". */
+    uint32_t val = Z_U32_FROM_LE(zng_memread_4(s->window + 3));
+    uint32_t h;
+    UPDATE_HASH_KNUTH(h, val);
+    EXPECT_EQ((uint32_t)s->head[h], 3u);
+
+    strm.next_in = Z_NULL;
+    strm.avail_in = 0;
+    strm.next_out = out;
+    strm.avail_out = sizeof(out);
+    EXPECT_EQ(PREFIX(deflate)(&strm, Z_FINISH), Z_STREAM_END);
+    EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
 }
