@@ -49,6 +49,11 @@ typedef z_off_t combine_off_t;
 #  define COMBINE_GEN   PREFIX(crc32_combine_gen)
 #endif
 
+/* True when combine_off_t is narrower than the 64-bit offsets this test probes. */
+static bool combine_off_is_narrow() {
+    return sizeof(combine_off_t) < sizeof(int64_t);
+}
+
 /* x2nmodp() skips trailing zero bits and seeds from the first set bit: verify powers of 2
  * across the offset type's range, INT64_MAX, and associativity across multi-bit lengths. */
 TEST(crc32, combine_pow2_and_large_len) {
@@ -60,7 +65,7 @@ TEST(crc32, combine_pow2_and_large_len) {
     EXPECT_EQ(COMBINE_GEN(0), 0x80000000u);
 
     // half + half must fit in combine_off_t (signed 32-bit allows shifts 0..29).
-    const int max_shift = (sizeof(combine_off_t) < sizeof(int64_t)) ? 30 : 62;
+    const int max_shift = combine_off_is_narrow() ? 30 : 62;
     for (int shift = 0; shift < max_shift; shift++) {
         combine_off_t half = (combine_off_t)1 << shift;
         combine_off_t full = half + half;
@@ -70,7 +75,7 @@ TEST(crc32, combine_pow2_and_large_len) {
                   COMBINE_CRC32(c1, c2, full));
     }
 
-    if (sizeof(combine_off_t) < sizeof(int64_t)) {
+    if (combine_off_is_narrow()) {
         GTEST_SKIP() << "combine_off_t is narrower than 64 bits";
     }
 
