@@ -69,3 +69,35 @@ TEST(deflate, deterministic) {
 
     EXPECT_EQ(a_compressed, a_compressed2);
 }
+
+/* The hash of the last dictionary position reads one byte past the dictionary. That byte must not
+ * be left over from the input before the reset, here an 'X' that completes "YZWX". */
+TEST(deflate, deterministic_dictionary) {
+    static const uint8_t dict[] = ".YZWXabcdefghijklmnop.YZW";
+    static const uint8_t data[] = "Q-YZWXabcdefghijklmnop";
+    const std::string previous(sizeof(dict), 'X');
+    std::string compressed[2];
+
+    for (int reused = 0; reused < 2; reused++) {
+        PREFIX3(stream) strm;
+        memset(&strm, 0, sizeof(strm));
+
+        int err = PREFIX(deflateInit2)(&strm, 6, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
+        ASSERT_EQ(err, Z_OK);
+
+        if (reused) {
+            compress_data((const uint8_t *)previous.data(), previous.size(), &strm);
+            err = PREFIX(deflateReset)(&strm);
+            EXPECT_EQ(err, Z_OK);
+        }
+
+        err = PREFIX(deflateSetDictionary)(&strm, dict, sizeof(dict) - 1);
+        EXPECT_EQ(err, Z_OK);
+        compressed[reused] = compress_data(data, sizeof(data) - 1, &strm);
+
+        err = PREFIX(deflateEnd)(&strm);
+        EXPECT_EQ(err, Z_OK);
+    }
+
+    EXPECT_EQ(compressed[0], compressed[1]);
+}
