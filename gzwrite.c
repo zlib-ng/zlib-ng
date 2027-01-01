@@ -546,6 +546,12 @@ z_int32_t Z_EXPORT PREFIX(gzsetparams)(gzFile file, z_int32_t level, z_int32_t s
     if (state->skip && gz_zero(state) == -1)
         return state->err;
 
+    /* if a previous Z_FINISH left a pending reset, reset the stream first
+       so deflateParams() does not run on a finished stream; keep the
+       pending flag so gz_comp() still avoids starting an empty member */
+    if (state->reset)
+        PREFIX(deflateReset)(strm);
+
     /* change compression parameters for subsequent input */
     if (state->size) {
         /* flush previous input with previous parameters before changing */
