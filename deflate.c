@@ -336,8 +336,6 @@ int32_t ZNG_CONDEXPORT PREFIX(deflateInit2)(PREFIX3(stream) *strm, int32_t level
         s->max_dist = s->w_size - MIN_LOOKAHEAD;
     }
 
-    s->high_water = 0;      /* nothing written to s->window yet */
-
     s->lit_bufsize = lit_bufsize; /* 16K elements by default */
 
     /* We overlay pending_buf and sym_buf. This works since the average size
@@ -1238,6 +1236,7 @@ static void lm_init(deflate_state *s) {
     s->match_available = 0;
     s->match_start = 0;
     s->ins_h = 0;
+    s->high_water = 0;      /* treat s->window as unwritten, so fill_window() clears past the data */
 }
 
 /* ===========================================================================
