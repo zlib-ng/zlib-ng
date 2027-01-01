@@ -248,6 +248,20 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 
                 op = (unsigned)(out - beg);     /* max distance in output */
                 from = (unsigned char *)((uintptr_t)out - dist);
+#ifndef USE_SAFE_MODE
+                if (UNLIKELY(dist < len) && dist <= op) {   /* a repeat of this call's own output */
+#ifdef USE_WIDE_COPY
+                    if (dist >= 2 * CHUNKSIZE())
+                        out = DOUBLECHUNKCOPY(out, from, len);
+#else
+                    if (dist > CHUNKSIZE())
+                        out = CHUNKCOPY(out, from, len);
+#endif
+                    else
+                        out = CHUNKMEMSET(out, from, len);
+                    continue;
+                }
+#endif
                 if (op >= 32768)                /* no distance reaches back before beg */
                     goto copy;
                 if (op < whave) {
@@ -333,15 +347,12 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                        so unroll and roundoff operations can write beyond `out+len` so long
                        as they stay within 258 bytes of `out`.
                     */
+                    Assert(dist >= len, "repeats are copied above, or split where they leave window");
 #ifdef USE_WIDE_COPY
-                    if (LIKELY(dist >= len || dist >= 2 * CHUNKSIZE()))
-                        out = DOUBLECHUNKCOPY(out, from, len);
+                    out = DOUBLECHUNKCOPY(out, from, len);
 #else
-                    if (LIKELY(dist >= len || dist > CHUNKSIZE()))
-                        out = CHUNKCOPY(out, from, len);
+                    out = CHUNKCOPY(out, from, len);
 #endif
-                    else
-                        out = CHUNKMEMSET(out, from, len);
 #elif defined(HAVE_MASKED_READWRITE)
                     out = CHUNKCOPY_SAFE(out, from, len, safe);
 #else
