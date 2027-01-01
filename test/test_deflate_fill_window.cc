@@ -92,17 +92,26 @@ TEST(deflate, fill_window_knuth_position_waits_for_fourth_byte) {
     ASSERT_EQ(PREFIX(deflateInit)(&strm, 6), Z_OK);
     deflate_state *s = (deflate_state *)strm.state;
 
+#ifdef S390_DFLTCC_DEFLATE
+    /* With DFLTCC_LEVEL_MASK overridden to include level 6, the hardware
+     * compresses it and fill_window() never runs. */
+    if (PREFIX(dfltcc_can_deflate)(&strm)) {
+        PREFIX(deflateEnd)(&strm);
+        GTEST_SKIP() << "level 6 is compressed by DFLTCC";
+    }
+#endif
+
     strm.next_in = (z_const unsigned char *)"Xabc";
     strm.avail_in = 4;
     strm.next_out = out;
     strm.avail_out = sizeof(out);
     ASSERT_EQ(PREFIX(deflate)(&strm, Z_SYNC_FLUSH), Z_OK);
-    ASSERT_EQ(s->insert, 2u);
+    EXPECT_EQ(s->insert, 2u);
 
     strm.next_in = (z_const unsigned char *)"de";
     strm.avail_in = 2;
     ASSERT_EQ(PREFIX(deflate)(&strm, Z_NO_FLUSH), Z_OK);
-    ASSERT_EQ(s->insert, 1u);
+    EXPECT_EQ(s->insert, 1u);
 
     strm.next_in = (z_const unsigned char *)"f";
     strm.avail_in = 1;
