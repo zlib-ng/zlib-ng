@@ -138,7 +138,7 @@ struct ALIGNED_(64) inflate_state {
     uint32_t have;              /* number of code lengths in lens[] */
     code *next;                 /* next available space in codes[] */
 
-    uint16_t lens[320];         /* temporary storage for code lengths */
+    uint16_t lens[320];         /* code lengths of the current dynamic block */
     uint16_t work[288];         /* work area for code table building */
     code codes[ENOUGH];         /* space for code tables */
 
