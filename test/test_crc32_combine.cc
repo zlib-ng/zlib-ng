@@ -54,6 +54,26 @@ static bool combine_off_is_narrow() {
     return sizeof(combine_off_t) < sizeof(int64_t);
 }
 
+/* Check combine against an independent CRC of the concatenated data, with second-part
+ * lengths chosen to exercise different trailing-zero counts. */
+TEST(crc32, combine_known_answer) {
+    const size_t second_lengths[] = {1, 2, 12, 4096};
+    uint8_t data[4096 + 64];
+    for (size_t i = 0; i < sizeof(data); i++) {
+        data[i] = (uint8_t)((i * 37u + 11u) & 0xffu);
+    }
+    const uint32_t expected = (uint32_t)PREFIX(crc32_z)(0, data, sizeof(data));
+    for (size_t i = 0; i < sizeof(second_lengths) / sizeof(second_lengths[0]); i++) {
+        const size_t second_len = second_lengths[i];
+        const size_t first_len = sizeof(data) - second_len;
+        const uint32_t first = (uint32_t)PREFIX(crc32_z)(0, data, first_len);
+        const uint32_t second = (uint32_t)PREFIX(crc32_z)(0, data + first_len, second_len);
+        const combine_off_t len = (combine_off_t)second_len;
+        EXPECT_EQ(COMBINE_CRC32(first, second, len), expected);
+        EXPECT_EQ(PREFIX(crc32_combine_op)(first, second, COMBINE_GEN(len)), expected);
+    }
+}
+
 /* x2nmodp() skips trailing zero bits and seeds from the first set bit: verify powers of 2
  * across the offset type's range, INT64_MAX, and associativity across multi-bit lengths. */
 TEST(crc32, combine_pow2_and_large_len) {
