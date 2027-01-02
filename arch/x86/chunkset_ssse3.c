@@ -65,13 +65,13 @@ static inline chunk_t GET_CHUNK_MAG(uint8_t *buf, size_t *chunk_rem, size_t dist
 
 #include "chunkset_tpl.h"
 
-#define INFLATE_FAST     inflate_fast_wide_ssse3
-#define USE_WIDE_COPY
+/* Core 2 copies unaligned chunks slowly, and most matches fit in one */
+#define INFLATE_FAST     inflate_fast_ssse3_narrow
+#define USE_NARROW_COPY
 
 #include "inffast_tpl.h"
 
 #define INFLATE_FAST     inflate_fast_ssse3
-#define DISPATCH_WIDE    inflate_fast_wide_ssse3
 
 #include "inffast_tpl.h"
 
