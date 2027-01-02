@@ -58,11 +58,11 @@ TEST(deflate, fill_window_no_forward_prev_link) {
         strm.avail_in = (uint32_t)take;
         strm.next_out = output + out_pos;
         strm.avail_out = 333;
-        uLong total_in = strm.total_in;
-        uLong total_out = strm.total_out;
+        size_t total_in = strm.total_in;
+        size_t total_out = strm.total_out;
         int err = PREFIX(deflate)(&strm, in_pos + take == input_len ? Z_FINISH : Z_NO_FLUSH);
-        in_pos += (size_t)(strm.total_in - total_in);
-        out_pos += (size_t)(strm.total_out - total_out);
+        in_pos += strm.total_in - total_in;
+        out_pos += strm.total_out - total_out;
 
         /* A position must never be its own predecessor in the hash chain. */
         if (strstart >= 1) {
