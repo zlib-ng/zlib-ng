@@ -67,7 +67,7 @@ static const static_tree_desc  static_bl_desc =
  */
 
 static void init_block       (deflate_state *s);
-static void pq_radix_pass    (const uint32_t *src, uint32_t *dst, int n, int shift, uint16_t *count);
+static void pq_radix_pass    (const uint32_t *src, uint32_t *dst, int n, int shift, uint16_t *count, uint32_t last);
 static void build_tree       (deflate_state *s, tree_desc *desc);
 static void gen_bitlen       (deflate_state *s, tree_desc *desc, const uint32_t *sorted, int nleaves, int root);
 static void scan_tree        (deflate_state *s, ct_data *tree, int max_code);
@@ -131,16 +131,21 @@ static void init_block(deflate_state *s) {
 
 /* ===========================================================================
  * One stable counting-sort pass over an 8-bit digit of the packed entries.
- * count holds the digit histogram at offset +1, accumulated during the leaf
- * scan, and is turned into running start positions here. Used by build_tree().
+ * Convert the histogram at offset +1 into starting positions for each digit
+ * through last, then place the entries in dst. Used by build_tree().
+ * IN assertion: last is at most 255 and bounds every digit in this pass.
  */
-static void pq_radix_pass(const uint32_t *src, uint32_t *dst, int n, int shift, uint16_t *count) {
+static void pq_radix_pass(const uint32_t *src, uint32_t *dst, int n, int shift, uint16_t *count, uint32_t last) {
+    uint32_t digit;
     int i;
 
-    for (i = 1; i <= 256; i++)
-        count[i] = (uint16_t)(count[i] + count[i-1]);
-    for (i = 0; i < n; i++)
-        dst[count[(src[i] >> shift) & 0xFF]++] = src[i];
+    for (digit = 1; digit <= last; digit++)
+        count[digit] = (uint16_t)(count[digit] + count[digit-1]);
+    for (i = 0; i < n; i++) {
+        digit = (src[i] >> shift) & 0xFF;
+        Assert(digit <= last, "radix digit exceeds bound");
+        dst[count[digit]++] = src[i];
+    }
 }
 
 /* ===========================================================================
@@ -177,6 +182,7 @@ static void build_tree(deflate_state *s, tree_desc *desc) {
     uint32_t *scratch = s->pq_scratch; /* radix buffer, then FIFO of created internal nodes */
     uint32_t *sorted = leaves;         /* sorted leaves, in scratch after a single pass */
     uint32_t *internals = scratch;     /* internal node FIFO, in whichever buffer is free */
+    uint32_t freq_mask = 0;            /* OR of all frequencies bounds each radix digit */
     uint16_t count_lo[257];            /* histogram of the low frequency byte, at offset +1 */
     uint16_t count_hi[257];            /* histogram of the high frequency byte, at offset +1 */
 
@@ -186,6 +192,7 @@ static void build_tree(deflate_state *s, tree_desc *desc) {
         const uint16_t freq = tree[n].Freq;
         if (freq != 0) {
             leaves[nleaves++] = pq_pack(freq, n);
+            freq_mask |= freq;
             count_lo[(freq & 0xFF) + 1]++;
             count_hi[(freq >> 8) + 1]++;
             max_code = n;
@@ -220,17 +227,17 @@ static void build_tree(deflate_state *s, tree_desc *desc) {
             leaves[0] = leaves[1];
             leaves[1] = t;
         }
-    } else if ((int)count_hi[1] == nleaves) {
+    } else if (freq_mask <= 0xFF) {
         /* Every frequency fits in one byte, so the first pass already produces the final
          * order. The sorted entries then live in scratch, so the internal-node FIFO takes
          * over the leaves buffer instead. */
-        pq_radix_pass(leaves, scratch, nleaves, PQ_NODE_BITS, count_lo);
+        pq_radix_pass(leaves, scratch, nleaves, PQ_NODE_BITS, count_lo, freq_mask);
         sorted = scratch;
         internals = leaves;
     } else {
         /* Sort by the low then high frequency byte, ending back in leaves. */
-        pq_radix_pass(leaves, scratch, nleaves, PQ_NODE_BITS, count_lo);
-        pq_radix_pass(scratch, leaves, nleaves, PQ_NODE_BITS + 8, count_hi);
+        pq_radix_pass(leaves, scratch, nleaves, PQ_NODE_BITS, count_lo, freq_mask & 0xFF);
+        pq_radix_pass(scratch, leaves, nleaves, PQ_NODE_BITS + 8, count_hi, freq_mask >> 8);
     }
 
     /* Construct the Huffman tree by repeatedly combining the least two frequent nodes.
