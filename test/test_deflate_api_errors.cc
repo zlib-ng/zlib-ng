@@ -1070,6 +1070,51 @@ TEST(deflate_api_errors, deflate_set_header_gzip_stream) {
     EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
 }
 
+/* zng_deflateSetHeader once deflate() has started writing the header:
+ * - rejected with Z_STREAM_ERROR, because gzindex already indexes the extra,
+ *   name and comment buffers of the header that is being written;
+ * - the stream keeps the header it was given and still finishes cleanly. */
+TEST(deflate_api_errors, deflate_set_header_after_header_started) {
+    PREFIX3(stream) strm;
+    memset(&strm, 0, sizeof(strm));
+    /* memLevel 1 keeps the pending buffer small, so the extra field below
+       cannot be staged in one call and deflate() returns inside the header. */
+    ASSERT_EQ(PREFIX(deflateInit2)(&strm, Z_DEFAULT_COMPRESSION, Z_DEFLATED, MAX_WBITS + 16, 1,
+                                   Z_DEFAULT_STRATEGY), Z_OK);
+
+    std::vector<uint8_t> extra(65535, 'E');
+    PREFIX(gz_header) header;
+    memset(&header, 0, sizeof(header));
+    header.extra = extra.data();
+    header.extra_len = (uint32_t)extra.size();
+    ASSERT_EQ(PREFIX(deflateSetHeader)(&strm, &header), Z_OK);
+
+    uint8_t output[32];
+    strm.next_in = (z_const unsigned char *)"hello, world";
+    strm.avail_in = 12;
+    strm.next_out = output;
+    strm.avail_out = (unsigned int)sizeof(output);
+    ASSERT_EQ(PREFIX(deflate)(&strm, Z_NO_FLUSH), Z_OK);
+    ASSERT_EQ(strm.avail_out, 0u);
+
+    std::vector<uint8_t> shorter(16, 'S');
+    PREFIX(gz_header) replacement;
+    memset(&replacement, 0, sizeof(replacement));
+    replacement.extra = shorter.data();
+    replacement.extra_len = (uint32_t)shorter.size();
+    EXPECT_EQ(PREFIX(deflateSetHeader)(&strm, &replacement), Z_STREAM_ERROR);
+
+    std::vector<uint8_t> rest(131072);
+    int32_t err;
+    do {
+        strm.next_out = rest.data();
+        strm.avail_out = (unsigned int)rest.size();
+        err = PREFIX(deflate)(&strm, Z_FINISH);
+    } while (err == Z_OK);
+    EXPECT_EQ(err, Z_STREAM_END);
+    EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
+}
+
 /* ========================================================================== */
 /* zng_deflateSetParams (native API only)                                     */
 /* ========================================================================== */
