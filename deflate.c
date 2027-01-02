@@ -1317,11 +1317,13 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
             unsigned int str = s->strstart - s->insert;
             if (UNLIKELY(level >= MIN_ROLL_LEVEL)) {
                 s->ins_h = update_hash_roll(window[str], window[str+1]);
-            } else if (str >= 1 && s->insert > 0) {
-                /* Only insert str - 1 when there are pending positions to insert. */
+            } else if (str >= 1) {
                 if (HAVE_QUICK_STRATEGY && level == 1)
+                    /* deflate_quick only reads the chain head and does not update prev. */
                     insert_knuth_head(s, window, str + 2 - STD_MIN_MATCH);
-                else
+                else if (s->insert > 0)
+                    /* Only insert str - 1 when there are pending positions to insert; otherwise it
+                     * may already have been hashed and re-inserting it creates a forward prev link. */
                     insert_knuth(s, window, str + 2 - STD_MIN_MATCH);
             }
             unsigned int count = s->insert;
