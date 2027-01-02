@@ -1318,13 +1318,22 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
                 s->ins_h = update_hash_roll(window[str], window[str+1]);
             } else if (str >= 1) {
                 if (HAVE_QUICK_STRATEGY && level == 1)
+                    /* deflate_quick only reads the chain head and does not update prev. */
                     insert_knuth_head(s, window, str + 2 - STD_MIN_MATCH);
-                else
+                else if (s->insert > 0)
+                    /* Only insert str - 1 when there are pending positions to insert; otherwise it
+                     * may already have been hashed and re-inserting it creates a forward prev link. */
                     insert_knuth(s, window, str + 2 - STD_MIN_MATCH);
             }
             unsigned int count = s->insert;
-            if (UNLIKELY(s->lookahead == 1)) {
-                count -= 1;
+            if (UNLIKELY(level >= MIN_ROLL_LEVEL)) {
+                if (UNLIKELY(s->lookahead == 1))
+                    count -= 1;
+            } else {
+                /* Knuth positions hash four bytes, so keep the last pending
+                 * positions back until their fourth byte has arrived. */
+                unsigned int pending = s->lookahead >= STD_MIN_MATCH ? 0 : STD_MIN_MATCH - s->lookahead;
+                count = count > pending ? count - pending : 0;
             }
             if (count > 0) {
                 insert_batch(s, window, str, count);
