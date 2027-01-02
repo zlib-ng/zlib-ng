@@ -110,6 +110,8 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
                  * hash chains. Insert only the tail, which spans at least one
                  * period so every phase of the pattern keeps a recent entry.
                  */
+                if (level < MIN_ROLL_LEVEL && insert_cnt == max_insert - s->strstart)
+                    s->head_past_end = 1; /* capped insert hashes one padding byte */
                 uint32_t match_dist = s->strstart - 1 - s->prev_match;
                 /* A tail of 64 strings keeps matches that begin near the end of the pattern. */
                 uint32_t tail_cnt = MAX(match_dist + 2, 64);

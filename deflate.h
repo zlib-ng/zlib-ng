@@ -264,7 +264,8 @@ struct ALIGNED_(64) internal_state {
     int32_t bi_valid;           /* Number of valid bits in bi_buf.
                                  * All bits above the last valid bit are always zero. */
 
-    int32_t padding[2];         /* Keeps Cacheline 3 aligned */
+    uint32_t head_unknown;      /* head may hold entries hashing the window does not find */
+    uint32_t head_past_end;     /* head may hold entries hashing padding past the input */
 
                 /* used by trees.c: */
     unsigned int  lit_bufsize;

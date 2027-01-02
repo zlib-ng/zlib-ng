@@ -145,10 +145,40 @@ static const config configuration_table[10] = {
 
 /* ===========================================================================
  * Initialize the hash table. prev[] will be initialized on the fly.
+ *
+ * For a small message at a Knuth-hash level, clear head by re-hashing the
+ * window positions and zeroing those buckets instead of memsetting the
+ * whole 128 KB table, which otherwise dominates resetting between small
+ * messages. This only works while every non-zero entry is reachable that
+ * way: insertions hashing padding past the input set head_past_end, which
+ * still allows the scan (it then hashes the padding too) until new input
+ * replaces the padding and promotes it to head_unknown, forcing the
+ * memset. Rolling-hash levels always memset.
  */
-#define CLEAR_HASH(s) do { \
-    memset((unsigned char *)s->head, 0, HASH_SIZE * sizeof(*s->head)); \
-  } while (0)
+#define CLEAR_HASH_SCAN_MAX 2048u
+
+static void clear_hash(deflate_state *s) {
+    uint32_t end = s->strstart + s->lookahead;
+
+    if (!s->head_unknown && s->level < MIN_ROLL_LEVEL && end <= CLEAR_HASH_SCAN_MAX) {
+        unsigned char *window = s->window;
+        /* Without past-end insertions, stop at the last position hashed
+         * entirely from data: bytes after the data may be uninitialized
+         * in stored mode. */
+        if (!s->head_past_end)
+            end -= MIN(end, WANT_MIN_MATCH - 1);
+        for (uint32_t i = 0; i < end; i++) {
+            uint32_t h;
+            uint32_t val = Z_U32_FROM_LE(zng_memread_4(window + i));
+            UPDATE_HASH_KNUTH(h, val);
+            s->head[h] = 0;
+        }
+    } else {
+        memset((unsigned char *)s->head, 0, HASH_SIZE * sizeof(*s->head));
+    }
+    s->head_unknown = 0;
+    s->head_past_end = 0;
+}
 
 /* Configurations that never read the hash table. When deflateParams() switches
  * to a configuration that does read it, it rebuilds the table from the window.
@@ -387,6 +417,10 @@ int32_t ZNG_CONDEXPORT PREFIX(deflateInit2)(PREFIX3(stream) *strm, int32_t level
 
     s->level = level;
     s->strategy = strategy;
+    s->head_unknown = 1; /* head table not cleared yet */
+    s->head_past_end = 0;
+    s->strstart = 0;
+    s->lookahead = 0; /* read by the first deflateReset() */
     s->block_open = 0;
     s->reproducible = 0;
 
@@ -458,7 +492,7 @@ int32_t Z_EXPORT PREFIX(deflateSetDictionary)(PREFIX3(stream) *strm, const uint8
     if (dictLength >= s->w_size) {
         if (wrap == 0) {            /* already empty otherwise */
             if (!hashless)
-                CLEAR_HASH(s);
+                clear_hash(s);
             s->strstart = 0;
             s->block_start = 0;
             s->insert = 0;
@@ -491,6 +525,7 @@ int32_t Z_EXPORT PREFIX(deflateSetDictionary)(PREFIX3(stream) *strm, const uint8
     strm->next_in = (z_const unsigned char *)next;
     strm->avail_in = avail;
     s->wrap = wrap;
+    s->head_unknown = 1; /* dictionary tail may hash padding later input replaces */
     return Z_OK;
 }
 
@@ -550,7 +585,10 @@ int32_t Z_EXPORT PREFIX(deflateResetKeep)(PREFIX3(stream) *strm) {
 
     zng_tr_init(s);
 
-    /* Keep the window and the hash, but drop what was left unfinished */
+    /* Keep the window and the hash, but drop what was left unfinished.
+     * Dropped lookahead positions may already be inserted in head. */
+    if (s->lookahead)
+        s->head_unknown = 1;
     s->block_start = (int)s->strstart;
     s->lookahead = 0;
     s->prev_length = 0;
@@ -672,10 +710,13 @@ int32_t Z_EXPORT PREFIX(deflateParams)(PREFIX3(stream) *strm, int32_t level, int
 
     /* Rebuild the hash chains when fill_window is called. */
     if (stale_chain && !hashless) {
-        CLEAR_HASH(s);
+        clear_hash(s);
         s->ins_h = 0;
         s->insert = MIN(s->strstart, s->w_size);
     }
+
+    if (hashless)
+        s->head_unknown = 1; /* window may move on without hash maintenance */
 
     if (s->level != level)
         lm_set_level(s, level);
@@ -1085,7 +1126,7 @@ int32_t Z_EXPORT PREFIX(deflate)(PREFIX3(stream) *strm, int32_t flush) {
                  * as a special marker by inflate_sync().
                  */
                 if (flush == Z_FULL_FLUSH) {
-                    CLEAR_HASH(s);             /* forget history */
+                    clear_hash(s);             /* forget history */
                     if (s->lookahead == 0) {
                         s->strstart = 0;
                         s->block_start = 0;
@@ -1221,7 +1262,7 @@ static void lm_init(deflate_state *s) {
     s->fill_end = 2 * s->w_size - MIN_LOOKAHEAD;
 
     if (!HASHLESS(s->level, s->strategy)) {
-        CLEAR_HASH(s);
+        clear_hash(s);
     }
 
     /* Set the default configuration parameters:
@@ -1309,6 +1350,11 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
         Assert(more >= 2, "more < 2");
 
         n = read_buf(strm, window + s->strstart + s->lookahead, more);
+        if (UNLIKELY(s->head_past_end) && n > 0) {
+            /* New input replaces the padding past-end insertions hashed. */
+            s->head_unknown = 1;
+            s->head_past_end = 0;
+        }
         s->lookahead += n;
 
         /* Initialize the hash value now that we have some input: */
@@ -1327,6 +1373,11 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
                 count -= 1;
             }
             if (count > 0) {
+                /* Insertions here may hash padding fill_window zeroes
+                 * afterwards, so they cannot be found by re-hashing. */
+                uint32_t hash_len = (level >= MIN_ROLL_LEVEL) ? STD_MIN_MATCH : WANT_MIN_MATCH;
+                if (str + count - 1 + hash_len > s->strstart + s->lookahead)
+                    s->head_unknown = 1;
                 insert_batch(s, window, str, count);
                 s->insert -= count;
             }
