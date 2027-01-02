@@ -287,6 +287,10 @@ LM_DEFINE_ALL(avx2, longest_match_avx2, longest_match_slow_knuth_avx2, longest_m
 LM_DEFINE_ALL(avx512, longest_match_avx512, longest_match_slow_knuth_avx512, longest_match_slow_roll_avx512, test_cpu_features.x86.has_avx512_common)
 #endif
 
+#ifdef POWER8_VSX
+LM_DEFINE_ALL(power8, longest_match_power8, longest_match_slow_knuth_power8, longest_match_slow_roll_power8, test_cpu_features.power.has_arch_2_07)
+#endif
+
 #ifdef POWER9
 LM_DEFINE_ALL(power9, longest_match_power9, longest_match_slow_knuth_power9, longest_match_slow_roll_power9, test_cpu_features.power.has_arch_3_00)
 #endif
@@ -329,6 +333,10 @@ static void longest_match_register_data_types(uint32_t mask) {
 #endif
 #ifdef X86_AVX512
     LM_REGISTER_ALL(avx512);
+#endif
+
+#ifdef POWER8_VSX
+    LM_REGISTER_ALL(power8);
 #endif
 
 #ifdef POWER9
