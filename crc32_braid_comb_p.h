@@ -1,6 +1,8 @@
 #ifndef CRC32_BRAID_COMB_P_H_
 #define CRC32_BRAID_COMB_P_H_
 
+#include "fallback_builtins.h"
+
 /*
   Return a(x) multiplied by b(x) modulo p(x), where p(x) is the CRC polynomial,
   reflected. For speed, this requires that a not be zero.
@@ -28,13 +30,21 @@ static uint32_t multmodp(uint32_t a, uint32_t b) {
  */
 static uint32_t x2nmodp(z_off64_t n, unsigned k) {
     uint32_t p;
+    uint32_t tz;
+    uint64_t u;
 
-    p = (uint32_t)1 << 31;           /* x^0 == 1 */
-    while (n) {
-        if (n & 1)
-            p = multmodp(x2n_table[k & 31], p);
-        n >>= 1;
+    if (n == 0)
+        return (uint32_t)1 << 31;   /* x^0 == 1 */
+    u = (uint64_t)n;
+    /* The first set bit multiplies by 1 (1 << 31), so seed p directly. */
+    tz = zng_ctz64(u);
+    k += tz;
+    u >>= tz;
+    p = x2n_table[k & 31];
+    while (u >>= 1) {
         k++;
+        if (u & 1)
+            p = multmodp(x2n_table[k & 31], p);
     }
     return p;
 }

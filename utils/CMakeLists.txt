@@ -47,7 +47,7 @@ configure_util_executable(maketrees)
 set(MAKETREES_COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:maketrees> PARENT_SCOPE)
 
 # makecrct
-add_executable(makecrct makecrct.c)
+add_executable(makecrct makecrct.c ${PROJECT_SOURCE_DIR}/zutil.c)
 configure_util_executable(makecrct)
 set(MAKECRCT_COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:makecrct> PARENT_SCOPE)
 
