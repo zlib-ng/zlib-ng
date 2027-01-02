@@ -53,6 +53,9 @@ int32_t ZNG_CONDEXPORT PREFIX(inflateBackInit)(PREFIX3(stream) *strm, int32_t wi
     Tracev((stderr, "inflate: allocated\n"));
 
     strm->state = (struct internal_state *)state;
+    /* A NULL strm marks the state as set up for inflateBack(). inflateStateCheck() rejects it, so
+       inflate() and the functions that go with it don't use a state that was not set up for them. */
+    state->strm = NULL;
     state->wbits = (unsigned int)windowBits;
     state->wsize = 1U << windowBits;
     state->wbufsize = 1U << windowBits;
@@ -170,6 +173,11 @@ int32_t Z_EXPORT PREFIX(inflateBack)(PREFIX3(stream) *strm, PREFIX(in_func) in, 
     if (strm == NULL || strm->state == NULL || in == NULL || out == NULL)
         return Z_STREAM_ERROR;
     state = (struct inflate_state *)strm->state;
+
+    /* Check that the state was set up by inflateBackInit(). A state from inflateInit() has a window
+       size of zero until inflate() needs the window, so the output space can't be tracked with it. */
+    if (state->strm != NULL)
+        return Z_STREAM_ERROR;
 
     /* Reset the state */
     strm->msg = NULL;

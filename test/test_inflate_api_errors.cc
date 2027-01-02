@@ -959,6 +959,78 @@ TEST(inflate_api_errors, back_corrupt_stored_block) {
     EXPECT_EQ(PREFIX(inflateBackEnd)(&strm), Z_OK);
 }
 
+/* inflateBack() on a stream set up by inflateInit2():
+ * - only inflateBackInit() sets the window size that inflateBack() tracks its
+ *   output space with, so the stream is rejected before any input is read and
+ *   can still be ended with inflateEnd() */
+TEST(inflate_api_errors, back_rejects_inflate_stream) {
+    PREFIX3(stream) strm = zeroed_stream();
+    ASSERT_EQ(PREFIX(inflateInit2)(&strm, -MAX_WBITS), Z_OK);
+
+    uint8_t raw[128];
+    size_t raw_len = compress_raw(raw, sizeof(raw));
+    EXPECT_GT(raw_len, 0u);
+
+    struct back_input in = {};
+    in.data = raw;
+    in.len = raw_len;
+    struct back_output out = {};
+    EXPECT_EQ(PREFIX(inflateBack)(&strm, back_in, &in, back_out, &out), Z_STREAM_ERROR);
+    EXPECT_EQ(in.pos, 0u);
+    EXPECT_EQ(PREFIX(inflateEnd)(&strm), Z_OK);
+}
+
+/* An allocator that hands out the same block each time and leaves the old
+ * contents in place, as an application with a memory pool may do. */
+struct one_block {
+    void *ptr;
+    size_t size;
+};
+
+static void *one_block_alloc(void *opaque, unsigned int count, unsigned int size) {
+    one_block *block = (one_block *)opaque;
+    size_t total = (size_t)count * size;
+    if (block->ptr == NULL) {
+        block->ptr = calloc(1, total);
+        block->size = total;
+    }
+    return total <= block->size ? block->ptr : NULL;
+}
+
+static void one_block_free(void *opaque, void *ptr) {
+    Z_UNUSED(opaque);
+    Z_UNUSED(ptr);
+}
+
+/* inflate() functions on a stream set up by inflateBackInit():
+ * - the stream is rejected even when the state lands in memory that still holds
+ *   an ended inflate() state for the same stream, and can still be ended with
+ *   inflateBackEnd() */
+TEST(inflate_api_errors, back_stream_rejected_by_inflate) {
+    PREFIX3(stream) strm = zeroed_stream();
+    one_block block = {};
+    strm.zalloc = one_block_alloc;
+    strm.zfree = one_block_free;
+    strm.opaque = &block;
+    ASSERT_EQ(PREFIX(inflateInit2)(&strm, -MAX_WBITS), Z_OK);
+    EXPECT_EQ(PREFIX(inflateEnd)(&strm), Z_OK);
+
+    uint8_t window[1 << 9];
+    EXPECT_EQ(PREFIX(inflateBackInit)(&strm, 9, window), Z_OK);
+
+    uint8_t raw[128];
+    uint8_t output[64];
+    strm.next_in = raw;
+    strm.avail_in = (uint32_t)compress_raw(raw, sizeof(raw));
+    strm.next_out = output;
+    strm.avail_out = sizeof(output);
+    EXPECT_EQ(PREFIX(inflate)(&strm, Z_NO_FLUSH), Z_STREAM_ERROR);
+    EXPECT_EQ(PREFIX(inflateReset)(&strm), Z_STREAM_ERROR);
+    EXPECT_EQ(PREFIX(inflateEnd)(&strm), Z_STREAM_ERROR);
+    EXPECT_EQ(PREFIX(inflateBackEnd)(&strm), Z_OK);
+    free(block.ptr);
+}
+
 /* inflateBackEnd() with a NULL stream and on an already ended stream:
  * - the NULL call is rejected with Z_STREAM_ERROR;
  * - the first end of a live stream returns Z_OK;
