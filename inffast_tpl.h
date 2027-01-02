@@ -149,6 +149,20 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     lmask = (1U << state->lenbits) - 1;
     dmask = (1U << state->distbits) - 1;
 
+    /* A match source is in this call's output, in the newest part of the window, which ends right before
+       beg, or in the older part, which ends at window + wsize. For each: how far to move the source, and
+       what turns its distance before beg into the bytes left in that part. */
+    const unsigned newest = wnext ? wnext : wsize;
+    const uintptr_t to_window = (uintptr_t)window + newest - (uintptr_t)beg;
+    uintptr_t part_shift[3];
+    unsigned part_room[3];
+    part_shift[0] = 0;
+    part_shift[1] = to_window;
+    part_shift[2] = to_window + wsize;
+    part_room[0] = 1U << 30;
+    part_room[1] = 0;
+    part_room[2] = 0 - newest;
+
     /* Ensure enough bits for the first length table lookup. Every refill after
        this one is issued behind a table lookup that only needs bits already in
        hold, so the refill's load latency overlaps with the table load instead
@@ -233,7 +247,36 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #endif
 
                 op = (unsigned)(out - beg);     /* max distance in output */
+                from = (unsigned char *)((uintptr_t)out - dist);
+#ifndef USE_SAFE_MODE
+                if (UNLIKELY(dist < len) && dist <= op) {   /* a repeat of this call's own output */
+#ifdef USE_WIDE_COPY
+                    if (dist >= 2 * CHUNKSIZE())
+                        out = DOUBLECHUNKCOPY(out, from, len);
+#else
+                    if (dist > CHUNKSIZE())
+                        out = CHUNKCOPY(out, from, len);
+#endif
+                    else
+                        out = CHUNKMEMSET(out, from, len);
+                    continue;
+                }
+#endif
+                if (op >= 32768)                /* no distance reaches back before beg */
+                    goto copy;
+                if (op < whave) {
+                    /* Output or window is a coin toss here, so look the source up instead of branching.
+                       Matches that run past the end of their part are rare and handled below. */
+                    unsigned part = (unsigned)(dist > op) + (dist > op + newest);
+                    if (LIKELY(dist - op + part_room[part] >= len && dist <= op + whave)) {
+                        from = (unsigned char *)((uintptr_t)from + part_shift[part]);
+                        goto copy;
+                    }
+                }
                 if (UNLIKELY(dist > op)) {      /* see if copy from window */
+                    wsize = state->wsize;       /* reloaded so the loop needn't keep them in registers */
+                    wnext = state->wnext;
+                    window = state->window;
                     op = dist - op;             /* distance back in window */
                     if (UNLIKELY(op > whave)) {
 #ifdef INFLATE_ALLOW_INVALID_DISTANCE_TOOFAR_ARRR
@@ -297,25 +340,23 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #endif
                     }
                 } else {
+                copy:
 #ifndef USE_SAFE_MODE
-                    /* Whole reference is in range of current output.  No range checks are
+                    /* Whole reference is in current output or one part of window.  No range checks are
                        necessary because we start with room for at least 258 bytes of output,
                        so unroll and roundoff operations can write beyond `out+len` so long
                        as they stay within 258 bytes of `out`.
                     */
+                    Assert(dist >= len, "repeats are copied above, or split where they leave window");
 #ifdef USE_WIDE_COPY
-                    if (LIKELY(dist >= len || dist >= 2 * CHUNKSIZE()))
-                        out = DOUBLECHUNKCOPY(out, out - dist, len);
+                    out = DOUBLECHUNKCOPY(out, from, len);
 #else
-                    if (LIKELY(dist >= len || dist > CHUNKSIZE()))
-                        out = CHUNKCOPY(out, out - dist, len);
+                    out = CHUNKCOPY(out, from, len);
 #endif
-                    else
-                        out = CHUNKMEMSET(out, out - dist, len);
 #elif defined(HAVE_MASKED_READWRITE)
-                    out = CHUNKCOPY_SAFE(out, out - dist, len, safe);
+                    out = CHUNKCOPY_SAFE(out, from, len, safe);
 #else
-                    out = chunkcopy_safe(out, out - dist, len, safe);
+                    out = chunkcopy_safe(out, from, len, safe);
 #endif
                 }
             } else if (UNLIKELY((op & 64) == 0)) {          /* 2nd level distance code */
