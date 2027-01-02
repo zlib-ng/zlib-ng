@@ -36,7 +36,7 @@ public:
     void DoSetUp(::benchmark::State& state, enum test_data_type data_type) {
         /* deflateBound does not cover the empty stored blocks that sync flushing emits,
          * so reserve room for one marker per smallest chunk. */
-        outbuff_size = PREFIX(deflateBound)(NULL, MAX_SIZE) + (MAX_SIZE / 1024 + 1) * 16;
+        outbuff_size = PREFIX(deflateBound)(NULL, MAX_SIZE) + (MAX_SIZE / 256 + 1) * 16;
         outbuff = (uint8_t *)malloc(outbuff_size);
         if (outbuff == NULL) {
             state.SkipWithError("malloc failed");
@@ -138,6 +138,8 @@ public:
 };
 
 #define DEFLATE_ARGS \
+    ->Args({64, 1})->Args({64, 2})->Args({64, 3})->Args({64, 6})->Args({64, 9}) \
+    ->Args({256, 1})->Args({256, 2})->Args({256, 3})->Args({256, 6})->Args({256, 9}) \
     ->Args({1024, 1})->Args({1024, 2})->Args({1024, 3})->Args({1024, 6})->Args({1024, 9}) \
     ->Args({16384, 1})->Args({16384, 2})->Args({16384, 3})->Args({16384, 6})->Args({16384, 9}) \
     ->Args({131072, 1})->Args({131072, 2})->Args({131072, 3})->Args({131072, 6})->Args({131072, 9}) \
@@ -154,9 +156,9 @@ public:
     ->Args({131072, 2})->Args({131072, 3})->Args({131072, 6})->Args({131072, 9}) \
     ->Args({1048576, 2})->Args({1048576, 3})->Args({1048576, 6})->Args({1048576, 9})
 
-/* Sync-flush variants use Args(chunk, level), two cadences at the default level */
+/* Sync-flush variants use Args(chunk, level), three cadences at the default level */
 #define DEFLATE_SYNC_ARGS \
-    ->Args({1024, 6})->Args({4096, 6})
+    ->Args({256, 6})->Args({1024, 6})->Args({4096, 6})
 
 #define DEFLATE_VARIANT(variant, data, wbits, strategy, sync, dt) \
     BENCHMARK_DEFINE_F(deflate_bench, variant##_##data)(benchmark::State& state) { \
