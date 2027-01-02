@@ -16,6 +16,8 @@
 
 #include <gtest/gtest.h>
 
+#include "test_data_p.h"
+
 /* Maximum dictionary size, according to inflateGetDictionary() description. */
 #define MAX_DICTIONARY_SIZE 32768
 
@@ -145,4 +147,57 @@ TEST(dictionary, need_dict_total_in) {
     err = PREFIX(inflateEnd)(&d_stream);
     EXPECT_EQ(err, Z_OK);
     EXPECT_TRUE(strncmp((char *)uncompr, hello, sizeof(hello)) == 0);
+}
+
+/* Inflate in one call, or in two when first_out is set, with the last bytes of the trailer missing.
+   The dictionary must hold all of the output. */
+static void dictionary_at_trailer(int32_t window_bits, uint32_t first_out, uint32_t missing) {
+    PREFIX3(stream) strm;
+    uint8_t compr[8192], uncompr[4096], dict[MAX_DICTIONARY_SIZE];
+    uint32_t dict_len = 0;
+
+    SCOPED_TRACE(testing::Message() << "window_bits " << window_bits << ", first_out " << first_out
+                                    << ", missing " << missing);
+
+    uint8_t *text = gen_text_data(sizeof(uncompr));
+    ASSERT_NE(text, nullptr);
+
+    memset(&strm, 0, sizeof(strm));
+    EXPECT_EQ(PREFIX(deflateInit2)(&strm, Z_DEFAULT_COMPRESSION, Z_DEFLATED, window_bits, 8, Z_DEFAULT_STRATEGY), Z_OK);
+    strm.next_in = text;
+    strm.avail_in = (uint32_t)sizeof(uncompr);
+    strm.next_out = compr;
+    strm.avail_out = (uint32_t)sizeof(compr);
+    EXPECT_EQ(PREFIX(deflate)(&strm, Z_FINISH), Z_STREAM_END);
+    uint32_t compr_len = (uint32_t)strm.total_out;
+    EXPECT_EQ(PREFIX(deflateEnd)(&strm), Z_OK);
+
+    memset(&strm, 0, sizeof(strm));
+    EXPECT_EQ(PREFIX(inflateInit2)(&strm, window_bits), Z_OK);
+    strm.next_in = compr;
+    strm.avail_in = compr_len - missing;
+    strm.next_out = uncompr;
+    if (first_out) {
+        strm.avail_out = first_out;
+        EXPECT_EQ(PREFIX(inflate)(&strm, Z_NO_FLUSH), Z_OK);
+    }
+    strm.avail_out = (uint32_t)sizeof(uncompr) - first_out;
+    EXPECT_EQ(PREFIX(inflate)(&strm, Z_NO_FLUSH), missing ? Z_OK : Z_STREAM_END);
+    EXPECT_EQ(strm.avail_out, 0u);
+
+    EXPECT_EQ(PREFIX(inflateGetDictionary)(&strm, dict, &dict_len), Z_OK);
+    EXPECT_EQ(dict_len, (uint32_t)sizeof(uncompr));
+    EXPECT_EQ(memcmp(dict, text, MIN(dict_len, sizeof(uncompr))), 0);
+
+    EXPECT_EQ(PREFIX(inflateEnd)(&strm), Z_OK);
+    free(text);
+}
+
+TEST(inflate, dictionary_at_trailer) {
+    for (uint32_t first_out = 0; first_out <= 3000; first_out += 3000) {
+        for (uint32_t missing = 0; missing <= 4; missing++)
+            dictionary_at_trailer(MAX_WBITS, first_out, missing);
+        for (uint32_t missing = 0; missing <= 8; missing++)
+            dictionary_at_trailer(MAX_WBITS + 16, first_out, missing);
+    }
 }
