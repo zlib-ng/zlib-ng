@@ -11,8 +11,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern "C" {
 #include "deflate.h"
 #include "insert_string_p.h"
+}
 
 #include <gtest/gtest.h>
 
