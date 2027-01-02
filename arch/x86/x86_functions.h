@@ -47,6 +47,7 @@ uint32_t adler32_ssse3(uint32_t adler, const uint8_t *buf, size_t len);
 uint32_t adler32_copy_ssse3(uint32_t adler, uint8_t *dst, const uint8_t *src, size_t len);
 uint8_t* chunkmemset_safe_ssse3(uint8_t *out, uint8_t *from, size_t len, size_t left);
 void inflate_fast_ssse3(PREFIX3(stream) *strm, uint32_t start);
+void inflate_fast_aligned_ssse3(PREFIX3(stream) *strm, uint32_t start);
 void inflate_fast_safe_ssse3(PREFIX3(stream) *strm, uint32_t start);
 #endif
 
@@ -149,7 +150,11 @@ uint32_t crc32_copy_vpclmulqdq_avx512(uint32_t crc, uint8_t *dst, const uint8_t 
 #    undef native_chunkmemset_safe
 #    define native_chunkmemset_safe chunkmemset_safe_ssse3
 #    undef native_inflate_fast
-#    define native_inflate_fast inflate_fast_ssse3
+#    ifdef X86_SSE42_NATIVE
+#      define native_inflate_fast inflate_fast_ssse3
+#    else
+#      define native_inflate_fast inflate_fast_aligned_ssse3
+#    endif
 #    undef native_inflate_fast_safe
 #    define native_inflate_fast_safe inflate_fast_safe_ssse3
 #  endif
