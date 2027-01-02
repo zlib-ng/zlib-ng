@@ -139,7 +139,13 @@ static int gz_look(gz_state *state) {
         PREFIX(inflateReset)(strm);
         state->how = GZIP;
         state->junk = state->junk != -1;
-        state->direct = 0;
+        /* "G" asked for gzip only, so keep direct at -1: gz_reset(), reached
+           from gzrewind() or a backwards gzseek(), restores how and junk but
+           not direct, and a direct of 0 would let the next look fall back to
+           auto-detect and read a non-gzip file transparently. gzdirect() tests
+           direct == 1, so -1 still reports a gzip stream. */
+        if (state->direct != -1)
+            state->direct = 0;
         return 0;
     }
 
