@@ -953,8 +953,7 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 else
                     FUNCTABLE_CALL(inflate_fast_safe)(strm, out);
                 LOAD();
-                if (state->mode == TYPE)
-                    state->back = -1;
+                state->back = -1;
                 break;
             }
             state->back = 0;
@@ -1480,14 +1479,40 @@ int32_t Z_EXPORT PREFIX(inflateValidate)(PREFIX3(stream) *strm, int32_t check) {
     return Z_OK;
 }
 
+/* Count the bits of the length and distance codes of a match that inflate_fast() decoded. It does
+   not keep track of them, but they follow from the match and the code lengths of the block. */
+static int match_bits(const struct inflate_state *state) {
+    unsigned len = state->was - STD_MIN_MATCH;
+    unsigned dist = state->offset - 1;
+    unsigned len_extra = 0, dist_extra = 0;
+    unsigned len_sym = 285, dist_sym;
+
+    if (state->was != STD_MAX_MATCH) {
+        while (len >> len_extra >= 8)
+            len_extra++;
+        len_sym = 257 + 4 * len_extra + (len >> len_extra);
+    }
+    while (dist >> dist_extra >= 4)
+        dist_extra++;
+    dist_sym = 2 * dist_extra + (dist >> dist_extra);
+
+    if (state->lencode == lenfix)
+        return (int)((len_sym < 280 ? 7 : 8) + len_extra + 5 + dist_extra);
+    return (int)(state->lens[len_sym] + len_extra + state->lens[state->nlen + dist_sym] + dist_extra);
+}
+
 long Z_EXPORT PREFIX(inflateMark)(PREFIX3(stream) *strm) {
     struct inflate_state *state;
+    int back;
 
     if (inflateStateCheck(strm))
         return -65536;
     INFLATE_MARK_HOOK(strm);  /* hook for IBM Z DFLTCC */
     state = (struct inflate_state *)strm->state;
-    return (long)(((unsigned long)((long)state->back)) << 16) +
+    back = state->back;
+    if (state->mode == MATCH && back == -1)
+        back = match_bits(state);
+    return (long)(((unsigned long)((long)back)) << 16) +
         (state->mode == COPY ? state->length :
             (state->mode == MATCH ? state->was - state->length : 0));
 }
