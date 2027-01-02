@@ -106,15 +106,14 @@ jobs:
       working-directory: test/pigz
       env:
         CC: ${{ matrix.compiler }}
-        LDFLAGS: ${{ matrix.ldflags }}
         CI: true
 
     - name: Compile source code
-      run: cmake --build . -j5 --config ${{ matrix.build-config || 'Release' }}
+      run: cmake --build . -j5 --config Release
       working-directory: test/pigz
 
     - name: Run test cases
-      run: ctest --verbose -C Release --output-on-failure --max-width 120 -j ${{ matrix.parallel-jobs || '5' }}
+      run: ctest --verbose -C Release --output-on-failure --max-width 120 -j 5
       working-directory: test/pigz
 
     - name: Generate coverage report
@@ -135,10 +134,10 @@ jobs:
       env:
         COVERALLS_REPO_TOKEN: "${{ secrets.COVERALLS_REPO_TOKEN }}"
       if: |
-        matrix.codecov
+        matrix.coverage
         && (env.COVERALLS_REPO_TOKEN != '' || github.repository == 'zlib-ng/zlib-ng')
       with:
-        file: ${{ matrix.codecov }}.xml
+        file: ${{ matrix.coverage }}.xml
         flag-name: "${{ matrix.name }}-${{ github.event_name }}"
         parallel: true
 
