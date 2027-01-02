@@ -219,3 +219,105 @@ TEST(deflate, prime_64) {
     deflate_after_prime(&c_stream, primed, sizeof(primed));
 }
 #endif
+
+/* Insert four empty fixed-Huffman blocks. BFINAL 0 and BTYPE 01 followed by the seven
+   zero bits of the end-of-block code are ten bits of value 2, so four of them are a
+   whole number of bytes that inflate() steps over. */
+static void prime_empty_blocks(PREFIX3(stream) *c_stream) {
+    int i;
+
+    for (i = 0; i < 4; i++)
+        EXPECT_EQ(PREFIX(deflatePrime)(c_stream, 10, 2), Z_OK);
+}
+
+/* Compress the first half of src and flush it with first_out bytes of output room, insert
+   the primed blocks there, then compress the second half and end the stream. The stream is
+   written to compr and its length returned, with the bytes the flush delivered in
+   flush_len. Returns 0 if the stream did not complete. */
+static uint32_t prime_mid_sync_flush(const uint8_t *src, uint32_t half, uint32_t first_out,
+                                     uint8_t *compr, uint32_t compr_len, uint32_t *flush_len) {
+    PREFIX3(stream) c_stream;
+    uint32_t pending = 0, total = 0;
+    int32_t bits = 0;
+    int err;
+
+    memset(&c_stream, 0, sizeof(c_stream));
+    err = PREFIX(deflateInit2)(&c_stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -MAX_WBITS, 8,
+                               Z_DEFAULT_STRATEGY);
+    EXPECT_EQ(err, Z_OK);
+    if (err != Z_OK)
+        return 0;
+
+    c_stream.next_in = (z_const unsigned char *)src;
+    c_stream.avail_in = half;
+    c_stream.next_out = compr;
+    c_stream.avail_out = MIN(first_out, compr_len);
+    err = PREFIX(deflate)(&c_stream, Z_SYNC_FLUSH);
+    EXPECT_EQ(err, Z_OK);
+    total = (uint32_t)c_stream.total_out;
+    *flush_len = total;
+
+    /* The flush has to have stopped between blocks for the primed blocks to belong there */
+    EXPECT_EQ(PREFIX(deflatePending)(&c_stream, &pending, &bits), Z_OK);
+    EXPECT_EQ(bits, 0);
+    EXPECT_EQ(c_stream.avail_in, 0u);
+
+    prime_empty_blocks(&c_stream);
+
+    /* Deliver what is left of the flush */
+    while (err == Z_OK && c_stream.avail_out == 0) {
+        c_stream.next_out = compr + total;
+        c_stream.avail_out = compr_len - total;
+        err = PREFIX(deflate)(&c_stream, Z_SYNC_FLUSH);
+        total = (uint32_t)c_stream.total_out;
+    }
+    EXPECT_EQ(err, Z_OK);
+
+    c_stream.next_in = (z_const unsigned char *)src + half;
+    c_stream.avail_in = half;
+    c_stream.next_out = compr + total;
+    c_stream.avail_out = compr_len - total;
+    err = PREFIX(deflate)(&c_stream, Z_FINISH);
+    EXPECT_EQ(err, Z_STREAM_END);
+    total = (uint32_t)c_stream.total_out;
+
+    EXPECT_EQ(PREFIX(deflateEnd)(&c_stream), Z_OK);
+    return err == Z_STREAM_END ? total : 0;
+}
+
+/* deflatePrime() inserts its bytes at pending_buf + pending, so pending output that
+   deflate() could only write out in part must not still be sitting there */
+TEST(deflate, prime_partial_pending_flush) {
+    const uint32_t half = 2048;
+    uint8_t src[2 * half], compr[8192], uncompr[2 * half];
+    PREFIX3(stream) d_stream;
+    uint32_t total, flush_len, i;
+    int err;
+
+    for (i = 0; i < sizeof(src); i++)
+        src[i] = (uint8_t)("abcdefghij"[i % 10] + i / 251);
+
+    /* What the flush of the first half delivers when there is room for all of it */
+    total = prime_mid_sync_flush(src, half, sizeof(compr), compr, sizeof(compr), &flush_len);
+    ASSERT_GT(total, 0u);
+    ASSERT_GT(flush_len, 2u);
+
+    /* Now leave the last two bytes of that flush pending over the deflatePrime() calls */
+    total = prime_mid_sync_flush(src, half, flush_len - 2, compr, sizeof(compr), &flush_len);
+    ASSERT_GT(total, 0u);
+
+    memset(&d_stream, 0, sizeof(d_stream));
+    err = PREFIX(inflateInit2)(&d_stream, -MAX_WBITS);
+    ASSERT_EQ(err, Z_OK);
+
+    d_stream.next_in = compr;
+    d_stream.avail_in = total;
+    d_stream.next_out = uncompr;
+    d_stream.avail_out = (uint32_t)sizeof(uncompr);
+    err = PREFIX(inflate)(&d_stream, Z_FINISH);
+    EXPECT_EQ(err, Z_STREAM_END);
+    EXPECT_EQ(d_stream.total_out, (z_size_t)sizeof(src));
+    EXPECT_EQ(memcmp(uncompr, src, sizeof(src)), 0);
+
+    EXPECT_EQ(PREFIX(inflateEnd)(&d_stream), Z_OK);
+}
